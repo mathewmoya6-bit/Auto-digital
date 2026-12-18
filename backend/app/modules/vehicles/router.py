@@ -137,6 +137,43 @@ async def get_models(
 
 
 # ================================================================
+# EXPANDED VEHICLE CATALOGUE
+# ================================================================
+
+@router.get("/catalogue/makes")
+async def get_catalogue_makes(
+    current_user: dict = Depends(get_current_user_optional),
+):
+    """Return the expanded Kenya make catalogue with CRSP coverage flags."""
+    try:
+        return await vehicle_service.repository.get_catalogue_makes()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to get vehicle catalogue makes: {str(exc)}",
+        )
+
+
+@router.get("/catalogue/models/{make_id}")
+async def get_catalogue_models(
+    make_id: int,
+    current_user: dict = Depends(get_current_user_optional),
+):
+    """Return expanded models for a make, flagging models without CRSP prices."""
+    try:
+        if make_id <= 0:
+            raise ValidationException("Invalid make ID.")
+        return await vehicle_service.repository.get_catalogue_models(make_id)
+    except ValidationException as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to get vehicle catalogue models: {str(exc)}",
+        )
+
+
+# ================================================================
 # VEHICLE SEARCH
 # ================================================================
 

@@ -897,6 +897,127 @@ class VehicleRepository:
             }
 
     # ============================================================
+    # EXPANDED KENYA CATALOGUE (non-CRSP lookup)
+    # ============================================================
+
+    async def get_catalogue_makes(self) -> List[Dict[str, Any]]:
+        """Return active catalogue makes and flag which have CRSP coverage."""
+        def fetch_catalogue():
+            rows, start = [], 0
+            while True:
+                response = (
+                    self.supabase.table("vehicle_makes")
+                    .select("id,make")
+                    .eq("active", True)
+                    .order("make")
+                    .range(start, start + self.PAGE_SIZE - 1)
+                    .execute()
+                )
+                page = response.data or []
+                rows.extend(page)
+                if len(page) < self.PAGE_SIZE:
+                    break
+                start += self.PAGE_SIZE
+            return rows
+
+        def fetch_crsp():
+            rows, start = set(), 0
+            while True:
+                response = (
+                    self.supabase.table("vehicle_crsp_lookup")
+                    .select("make")
+                    .not_.is_("make", "null")
+                    .range(start, start + self.PAGE_SIZE - 1)
+                    .execute()
+                )
+                page = response.data or []
+                rows.update(str(x["make"]).strip().casefold() for x in page if x.get("make"))
+                if len(page) < self.PAGE_SIZE:
+                    break
+                start += self.PAGE_SIZE
+            return rows
+
+        try:
+            catalogue, crsp_makes = await self._run(fetch_catalogue), await self._run(fetch_crsp)
+            return [
+                {"id": int(row["id"]), "name": row["make"],
+                 "crsp_supported": str(row["make"]).strip().casefold() in crsp_makes}
+                for row in catalogue
+            ]
+        except Exception:
+            logger.exception("Failed to load expanded vehicle makes")
+            raise
+
+    async def get_catalogue_models(self, make_id: int) -> List[Dict[str, Any]]:
+        """Return active catalogue models with an explicit CRSP-coverage flag."""
+        if make_id <= 0:
+            raise ValueError("Invalid make ID")
+
+        def fetch_make():
+            return (
+                self.supabase.table("vehicle_makes")
+                .select("id,make")
+                .eq("id", make_id)
+                .eq("active", True)
+                .maybe_single()
+                .execute()
+            )
+
+        make_response = await self._run(fetch_make)
+        make_row = make_response.data
+        if not make_row:
+            return []
+
+        def fetch_models():
+            rows, start = [], 0
+            while True:
+                response = (
+                    self.supabase.table("vehicle_models")
+                    .select("id,name")
+                    .eq("make_id", make_id)
+                    .eq("active", True)
+                    .order("name")
+                    .range(start, start + self.PAGE_SIZE - 1)
+                    .execute()
+                )
+                page = response.data or []
+                rows.extend(page)
+                if len(page) < self.PAGE_SIZE:
+                    break
+                start += self.PAGE_SIZE
+            return rows
+
+        def fetch_crsp_models():
+            rows, start = set(), 0
+            while True:
+                response = (
+                    self.supabase.table("vehicle_crsp_lookup")
+                    .select("model")
+                    .eq("make", make_row["make"])
+                    .not_.is_("model", "null")
+                    .range(start, start + self.PAGE_SIZE - 1)
+                    .execute()
+                )
+                page = response.data or []
+                rows.update(str(x["model"]).strip().casefold() for x in page if x.get("model"))
+                if len(page) < self.PAGE_SIZE:
+                    break
+                start += self.PAGE_SIZE
+            return rows
+
+        try:
+            models, crsp_models = await self._run(fetch_models), await self._run(fetch_crsp_models)
+            return [
+                {"id": int(row["id"]), "name": row["name"],
+                 "make_id": make_id, "make_name": make_row["make"],
+                 "crsp_supported": str(row["name"]).strip().casefold() in crsp_models}
+                for row in models
+            ]
+        except Exception:
+            logger.exception("Failed to load expanded vehicle models for make_id=%s", make_id)
+            raise
+
+    # ============================================================
     # HEALTH CHECK
     # ============================================================
 

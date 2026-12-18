@@ -3416,89 +3416,70 @@
 
                 async loadMakes() {
                     try {
-                        this.ui.setStatus('info', 'Loading makes...');
-                        const data = await this.queryCRSPView(
-                            'make, make_id',
-                            null,
-                            { column: 'make', ascending: true }
-                        );
-                        console.log(`🔎 CRSP view returned ${data.length} raw rows for makes`);
-
-                        const unique = {};
-                        data.forEach(item => {
-                            if (item.make && !unique[item.make]) {
-                                unique[item.make] = {
-                                    id: item.make_id || item.make,
-                                    name: item.make
-                                };
-                            }
+                        this.ui.setStatus('info', 'Loading Kenya vehicle catalogue...');
+                        const response = await fetch(`${CONFIG.API_BASE}/vehicles/catalogue/makes`, {
+                            headers: { 'Accept': 'application/json' },
+                            signal: AbortSignal.timeout(15000)
                         });
-                        this.state.allMakes = Object.values(unique);
-
+                        if (!response.ok) throw new Error(`Catalogue API HTTP ${response.status}`);
+                        const rows = await response.json();
+                        this.state.catalogueMakes = Array.isArray(rows) ? rows : [];
+                        this.state.allMakes = this.state.catalogueMakes;
                         const select = this.ui.elements.makeSelect;
                         if (select) {
                             select.innerHTML = '<option value="">Select Make...</option>';
-                            this.state.allMakes.forEach(make => {
+                            this.state.catalogueMakes.forEach(make => {
                                 const opt = document.createElement('option');
                                 opt.value = make.name;
                                 opt.textContent = make.name;
+                                opt.dataset.makeId = String(make.id);
+                                opt.dataset.crspSupported = make.crsp_supported ? 'true' : 'false';
                                 select.appendChild(opt);
                             });
                             select.disabled = false;
                         }
-                        this.ui.setStatus('success', `✅ Loaded ${this.state.allMakes.length} makes`);
-                        this.ui.updateFlowStep(1);
-                        return this.state.allMakes;
+                        this.ui.setStatus('success', `Loaded ${this.state.catalogueMakes.length} vehicle makes`);
+                        return this.state.catalogueMakes;
                     } catch (error) {
-                        console.error('Error loading makes:', error);
-                        this.ui.setStatus('error', 'Failed to load makes');
+                        console.error('Error loading catalogue makes:', error);
+                        this.ui.setStatus('error', 'Failed to load vehicle catalogue: ' + error.message);
                         return [];
                     }
                 }
 
                 async loadModels(makeName) {
                     try {
-                        this.ui.setStatus('info', 'Loading models...');
-                        const data = await this.queryCRSPView(
-                            'model, model_id, body_type, seating_capacity',
-                            { column: 'make', value: makeName },
-                            { column: 'model', ascending: true }
-                        );
-
-                        const unique = {};
-                        data.forEach(item => {
-                            const modelName = item.model;
-                            if (modelName && !unique[modelName]) {
-                                unique[modelName] = {
-                                    id: item.model_id || modelName,
-                                    name: modelName,
-                                    body_type: item.body_type,
-                                    seating: item.seating_capacity
-                                };
-                            }
+                        const make = (this.state.catalogueMakes || []).find(x => x.name === makeName);
+                        if (!make) throw new Error('Selected make is not in the vehicle catalogue');
+                        this.ui.setStatus('info', 'Loading vehicle models...');
+                        const response = await fetch(`${CONFIG.API_BASE}/vehicles/catalogue/models/${encodeURIComponent(make.id)}`, {
+                            headers: { 'Accept': 'application/json' },
+                            signal: AbortSignal.timeout(15000)
                         });
-                        this.state.allModels = Object.values(unique);
-
+                        if (!response.ok) throw new Error(`Catalogue API HTTP ${response.status}`);
+                        const rows = await response.json();
+                        this.state.catalogueModels = (Array.isArray(rows) ? rows : []).map(row => ({
+                            ...row,
+                            crsp_supported: row.crsp_supported === true
+                        }));
+                        this.state.allModels = this.state.catalogueModels;
                         const select = this.ui.elements.modelSelect;
                         if (select) {
                             select.innerHTML = '<option value="">Select Model...</option>';
-                            this.state.allModels.forEach(model => {
+                            this.state.catalogueModels.forEach(model => {
                                 const opt = document.createElement('option');
                                 opt.value = model.name;
-                                let label = model.name;
-                                if (model.body_type) label += ` (${model.body_type})`;
-                                if (model.seating) label += ` · ${model.seating} seats`;
-                                opt.textContent = label;
+                                opt.textContent = model.crsp_supported ? model.name : `${model.name} — Catalogue only (no verified CRSP pricing)`;
+                                opt.dataset.crspSupported = model.crsp_supported ? 'true' : 'false';
                                 select.appendChild(opt);
                             });
                             select.disabled = false;
                         }
-                        this.ui.setStatus('success', `✅ Loaded ${this.state.allModels.length} models`);
-                        this.ui.updateFlowStep(2);
-                        return this.state.allModels;
+                        this.ui.setStatus('success', `Loaded ${this.state.catalogueModels.length} models`);
+                        return this.state.catalogueModels;
                     } catch (error) {
-                        console.error('Error loading models:', error);
-                        this.ui.setStatus('error', 'Failed to load models');
+                        console.error('Error loading catalogue models:', error);
+                        this.ui.setStatus('error', 'Failed to load models: ' + error.message);
                         return [];
                     }
                 }
@@ -3572,7 +3553,7 @@
                             }
                         });
 
-                        this.state.allTrims = Object.values(unique);
+                        this.state.allTrims = Object.values(unique).filter(trim => Number(trim.crsp_kes) > 0);
                         const select = this.ui.elements.trimSelect;
                         if (select) {
                             select.innerHTML = '<option value="">Select Trim...</option>';
@@ -3697,6 +3678,13 @@
 
                     const makeValue = this.ui.elements.makeSelect?.value || '';
                     const modelValue = this.ui.elements.modelSelect?.value || '';
+                    const catalogueModel = (this.state.catalogueModels || []).find(x => x.name === modelValue);
+                    if (catalogueModel && !catalogueModel.crsp_supported) {
+                        this.state.isValuating = false;
+                        this.ui.showToast('No verified CRSP valuation data exists for this catalogue-only model. No valuation has been generated.', 'warning');
+                        this.ui.setStatus('warning', 'This vehicle is listed in the expanded catalogue, but cannot be valued until verified CRSP/comparable pricing data is available.');
+                        return;
+                    }
 
                     // Defensive guard: the backend requires non-empty make/model
                     // (min_length=1). If the dropdowns somehow got reset or the
