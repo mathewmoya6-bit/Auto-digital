@@ -267,7 +267,7 @@
 
       <div class="panel-label"><span class="num">05</span> Usage Profile</div>
       <div class="form-group"><label>Annual Distance <span class="range-value" id="valMileage">20,000 km</span></label><input type="range" id="mileageRange" min="4000" max="60000" step="1000" value="20000" /></div>
-      <div class="form-group"><label for="fuelPriceInput">Fuel Price (KES/L)</label><input type="number" id="fuelPriceInput" value="200" min="0" step="5" /><div class="helper-text" id="fuelPriceHelper">Current market price</div></div>
+      <div class="form-group"><label for="fuelPriceInput">Fuel / Energy Price (KES per unit)</label><input type="number" id="fuelPriceInput" value="223.96" min="0" max="500" step="0.5" /><div class="helper-text" id="fuelPriceHelper">Loading current Nairobi fuel rate…</div></div>
       <div class="form-group"><label>Insurance Rate <span class="range-value" id="valInsuranceRate">3.0%</span></label><input type="range" id="insuranceRange" min="1" max="8" step="0.5" value="3" /></div>
       <div class="form-group"><label>Maintenance Cost/km <span class="range-value" id="valMaintenance">KES 1.50</span></label><input type="range" id="maintenanceRange" min="0.5" max="5" step="0.1" value="1.5" /></div>
       <div class="form-group"><label>Tyre Cost/km <span class="range-value" id="valTyre">KES 0.80</span></label><input type="range" id="tyreRange" min="0.2" max="2" step="0.1" value="0.8" /></div>
@@ -650,6 +650,7 @@
     // ─── STATE ────────────────────────────────────────────────────────
     let selectedTrim = null;
     let scenarioResult = null;
+    let fuelPriceManuallyEdited = false;
     let formState = {
       vehicleType: 'ice',
       fuelType: 'petrol',
@@ -731,6 +732,52 @@
       btnGoToDashboard: $('btnGoToDashboard'),
       btnPayAgain: $('btnPayAgain'),
     };
+
+    async function loadCurrentFuelPrice(fuelType = 'petrol') {
+      if (fuelPriceManuallyEdited) return;
+
+      const normalized = String(fuelType || 'petrol').toLowerCase();
+      const dbFuelType = normalized.includes('hybrid') ? 'petrol'
+        : normalized.includes('diesel') ? 'diesel'
+        : normalized.includes('electric') || normalized === 'ev' ? 'electric'
+        : normalized.includes('kerosene') ? 'kerosene'
+        : normalized.includes('lpg') || normalized.includes('gas') ? 'lpg'
+        : normalized.includes('cng') ? 'cng'
+        : 'petrol';
+      const fallbackPrices = {
+        petrol: 223.96, diesel: 224.76, kerosene: 195.24,
+        electric: 27.65, lpg: 90.00, cng: 140.00
+      };
+      const fallback = fallbackPrices[dbFuelType] || 223.96;
+
+      try {
+        if (!supabaseClient) throw new Error('Supabase is not connected');
+        const { data, error } = await supabaseClient
+          .from('fuel_prices')
+          .select('fuel_type,price,region,effective_from,effective_to,source')
+          .eq('is_active', true)
+          .eq('region', 'Nairobi')
+          .ilike('fuel_type', dbFuelType)
+          .order('effective_from', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw error;
+
+        const price = Number(data?.price || fallback);
+        dom.fuelPriceInput.value = price.toFixed(2);
+        const source = String(data?.source || '').toLowerCase().includes('epra')
+          ? 'EPRA maximum retail price'
+          : 'Admin / market reference';
+        const period = data?.effective_to ? ' · valid through ' + data.effective_to : '';
+        document.getElementById('fuelPriceHelper').textContent =
+          source + ' · ' + (data?.region || 'Nairobi') + period;
+      } catch (error) {
+        dom.fuelPriceInput.value = fallback.toFixed(2);
+        document.getElementById('fuelPriceHelper').textContent =
+          'Last-known fallback · Nairobi · live price unavailable';
+        console.warn('Could not load current fuel price:', error.message);
+      }
+    }
 
     // ─── UI POPULATION ──────────────────────────────────────────────
     async function populateMakes() {
@@ -908,7 +955,7 @@
         loan_term_years: parseInt(dom.loanTermRange.value, 10) || 3,
         interest_rate: num(dom.interestRateRange.value),
         annual_mileage: num(dom.mileageRange.value) || 20000,
-        fuel_price: num(dom.fuelPriceInput.value) || 200,
+        fuel_price: num(dom.fuelPriceInput.value) || 223.96,
         insurance_rate: num(dom.insuranceRange.value) || 3,
         maintenance_cost_per_km: num(dom.maintenanceRange.value) || 1.5,
         tyre_cost_per_km: num(dom.tyreRange.value) || 0.8,
@@ -1081,6 +1128,12 @@
       dom.trimSelect.addEventListener('change', function() { onTrimSelected(this.value); });
       dom.calculateBtn.addEventListener('click', calculateTCO);
 
+      dom.fuelPriceInput.addEventListener('input', () => {
+        fuelPriceManuallyEdited = true;
+        document.getElementById('fuelPriceHelper').textContent =
+          'Custom price override · calculator will use your entered value';
+      });
+
       // Fuel type toggle
       dom.fuelTypeGroup.addEventListener('click', e => {
         const btn = e.target.closest('.fuel-type-btn');
@@ -1089,8 +1142,8 @@
         btn.classList.add('active'); btn.setAttribute('aria-pressed','true');
         formState.fuelType = btn.dataset.fuel;
         document.getElementById('fuelTypeHelper').textContent = { petrol:'Petrol: Standard fuel', diesel:'Diesel: More efficient', hybrid:'Hybrid: Combined', electric:'Electric: Zero emissions' }[formState.fuelType] || '';
-        dom.fuelPriceInput.disabled = formState.fuelType === 'electric';
-        if (formState.fuelType === 'electric') dom.fuelPriceInput.value = 0;
+        dom.fuelPriceInput.disabled = false;
+        loadCurrentFuelPrice(formState.fuelType);
       });
 
       // Purchase type toggle
@@ -1129,6 +1182,7 @@
     async function init() {
       dom.loadingOverlay.classList.add('active');
       try {
+        await loadCurrentFuelPrice(formState.fuelType);
         await getSession();
         updateAuthUI();
         if (session) {
