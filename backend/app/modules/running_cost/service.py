@@ -221,6 +221,8 @@ class RunningCostService:
                             config["tyre_lifespan_km"] = float(value["tyre_lifespan"])
                         if value.get("tyre_cost_per_set") and float(value["tyre_cost_per_set"]) > 0:
                             config["tyre_cost_per_set"] = float(value["tyre_cost_per_set"])
+                        if value.get("tyre_lifespan") or value.get("tyre_cost_per_set"):
+                            config["data_sources"]["tyres"] = "Admin global tyre assumptions"
                     elif key == "running_cost_rates" and isinstance(value, list):
                         config["vehicle_category_rates"] = value
             except Exception as e:
@@ -540,6 +542,13 @@ class RunningCostService:
              if str(item.get("category") or "").strip().lower() == category_key),
             None
         )
+        if category_rate:
+            if float(category_rate.get("fuel_l_per_100km") or 0) > 0:
+                config["data_sources"]["fuel"] = "Admin vehicle-category fuel-consumption assumption"
+            if float(category_rate.get("maintenance_per_km") or 0) > 0:
+                config["data_sources"]["maintenance_and_repairs"] = "Admin vehicle-category maintenance & repairs assumption"
+            if float(category_rate.get("insurance_pct") or 0) > 0:
+                config["data_sources"]["insurance"] = "Admin vehicle-category insurance assumption"
 
         if fuel_type not in config["fuel_prices"]:
             fuel_type = "petrol"
