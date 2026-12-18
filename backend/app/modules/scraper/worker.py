@@ -45,7 +45,8 @@ class ScraperWorker:
             "beepbeep": BeepBeepScraper,
         }
 
-        # Cache source IDs to avoid repeated queries
+        # Cache source IDs and enabled state from market_sources.
+        self.source_enabled: Dict[str, bool] = {}
         self.source_ids = self._load_source_ids()
 
         # In-memory lock for preventing concurrent runs (single-process only)
@@ -58,19 +59,27 @@ class ScraperWorker:
             result = (
                 self.supabase
                 .table("market_sources")
-                .select("id,name")
+                .select("id,name,enabled")
                 .execute()
             )
 
+            rows = result.data or []
+            self.source_enabled = {
+                str(row.get("name") or "").lower(): row.get("enabled") is not False
+                for row in rows
+                if row.get("name")
+            }
             source_map = {
-                row["name"]: row["id"]
-                for row in (result.data or [])
+                str(row["name"]).lower(): row["id"]
+                for row in rows
+                if row.get("name") and row.get("id")
             }
 
             logger.info(f"Loaded {len(source_map)} market sources")
             return source_map
 
         except Exception as e:
+            self.source_enabled = {}
             logger.error(f"Failed to load source IDs: {e}")
             return {}
 
@@ -516,8 +525,15 @@ class ScraperWorker:
     # ─── PUBLIC METHODS ──────────────────────────────────────
 
     async def get_available_sources(self) -> List[str]:
-        """Get list of available scraper sources."""
-        return list(self.scrapers.keys())
+        """Return registered sources that are explicitly enabled in market_sources."""
+        if not self.source_ids:
+            self.source_ids = self._load_source_ids()
+        return [
+            source
+            for source in self.scrapers
+            if self.source_ids.get(source)
+            and self.source_enabled.get(source, False)
+        ]
 
     async def get_valid_statuses(self) -> tuple:
         """Get valid run statuses."""
@@ -538,7 +554,7 @@ class ScraperWorker:
             "failed_count": 0,
             "last_status": "idle",
             "last_run": {},
-            "sources": list(self.scrapers.keys()),
+            "sources": await self.get_available_sources(),
             "total_listings": 0,
         }
 
@@ -700,7 +716,7 @@ class ScraperWorker:
             return {
                 "healthy": True,
                 "database_status": "connected" if db_connected else "disconnected",
-                "source_count": len(self.scrapers),
+                "source_count": len(await self.get_available_sources()),
                 "run_count": run_count,
                 "listing_count": listing_count,
                 "latest_run": latest_run,
@@ -743,15 +759,18 @@ class ScraperWorker:
         if not self.source_ids:
             raise RuntimeError("market_sources table is empty - cannot run scraper")
 
+        if source not in await self.get_available_sources():
+            raise ValueError(f"Scraper source '{source}' is disabled or unavailable")
+
         scraper_class = self.scrapers.get(source)
         if not scraper_class:
             raise ValueError(f"Unknown scraper: {source}")
 
-        scraper = scraper_class()  # Fresh instance each run
-
         source_id = self._get_source_id(source)
         if not source_id:
             raise ValueError(f"Unknown source ID for: {source}")
+
+        scraper = scraper_class()  # Fresh instance each run
 
         # Acquire lock
         self._running_sources.add(source)
@@ -829,7 +848,9 @@ class ScraperWorker:
                     if listings:
                         logger.info(f"[{source}] First listing: {listings[0]}")
                     else:
-                        logger.warning(f"[{source}] Scraper returned zero listings - check CSS selectors")
+                        raise RuntimeError(
+                            f"{source} returned zero listings; refusing to mark an empty scrape successful"
+                        )
 
                     stats["listings_found"] = len(listings)
 
@@ -922,6 +943,12 @@ class ScraperWorker:
                     f"failed: {stats.get('listings_failed', 0)}, deactivated: {stats.get('deactivated', 0)})"
                 )
 
+            # Always release the HTTP client, including failed and timed-out runs.
+            try:
+                await scraper.close()
+            except Exception as close_error:
+                logger.debug("[%s] HTTP client close failed: %s", source, close_error)
+
             # Release lock
             self._running_sources.discard(source)
 
@@ -953,6 +980,21 @@ class ScraperWorker:
         total_saved = 0
         total_failed = 0
         total_deactivated = 0
+        enabled_sources = await self.get_available_sources()
+
+        if not enabled_sources:
+            return {
+                "status": "failed",
+                "error": "No enabled scraper sources are available in market_sources",
+                "results": {},
+                "total_found": 0,
+                "total_saved": 0,
+                "total_failed": 0,
+                "total_deactivated": 0,
+                "duration_seconds": 0,
+                "sources_run": 0,
+                "sources_failed": 0,
+            }
 
         if parallel:
             # Run scrapers in parallel with semaphore
@@ -967,7 +1009,7 @@ class ScraperWorker:
                     )
                 return source, result
 
-            tasks = [run_with_semaphore(source) for source in self.scrapers.keys()]
+            tasks = [run_with_semaphore(source) for source in enabled_sources]
             completed = await asyncio.gather(*tasks, return_exceptions=True)
 
             for item in completed:
@@ -983,7 +1025,7 @@ class ScraperWorker:
 
         else:
             # Run sequentially
-            for source in self.scrapers.keys():
+            for source in enabled_sources:
                 result = await self.run_source(
                     source,
                     pages=pages,
