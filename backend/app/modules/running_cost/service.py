@@ -117,39 +117,60 @@ class RunningCostService:
             except Exception as e:
                 logger.warning(f"Could not load maintenance rates from DB: {e}")
 
-            # ─── Load insurance rates ──────────────────────────────
+            # ─── Load insurance rates (production schema) ────────────
+            # insurance_rates stores base_rate, not rate/active. Rows are
+            # effective-dated and may be scoped to a vehicle type.
             try:
+                today = datetime.utcnow().date().isoformat()
                 ins_result = self.supabase.table("insurance_rates")\
-                    .select("insurance_type, rate")\
-                    .eq("active", True)\
+                    .select("vehicle_type, insurance_type, base_rate, minimum_premium, maximum_premium, fixed_amount, effective_from, effective_to")\
                     .execute()
 
                 if ins_result.data:
                     for item in ins_result.data:
-                        ins_type = item.get("insurance_type", "").strip().lower()
-                        rate = item.get("rate", 0)
+                        ins_type = str(item.get("insurance_type") or "").strip().lower()
+                        rate = float(item.get("base_rate") or 0)
+                        starts = item.get("effective_from")
+                        ends = item.get("effective_to")
+                        if starts and starts > today:
+                            continue
+                        if ends and ends < today:
+                            continue
                         if ins_type and rate > 0:
                             config["insurance_rates"][ins_type] = rate
             except Exception as e:
-                logger.warning(f"Could not load insurance rates from DB: {e}")
+                logger.warning(f"Could not load insurance rates from DB; using labelled estimate defaults: {e}")
 
-            # ─── Load depreciation rates ────────────────────────────
+            # ─── Load depreciation schedule (production schema) ─────
+            # Stored values are residual-value factors by ownership year,
+            # not age_years/rate rows. Convert residual factors into annual
+            # declining-balance depreciation rates for the calculator.
             try:
                 dep_result = self.supabase.table("depreciation_rates")\
-                    .select("age_years, rate")\
-                    .eq("active", True)\
-                    .order("age_years", ascending=True)\
+                    .select("year_1, year_2, year_3, year_4, year_5, year_6_plus")\
+                    .limit(1)\
                     .execute()
 
                 if dep_result.data:
-                    config["depreciation_rates"] = {}
-                    for item in dep_result.data:
-                        age = item.get("age_years", 0)
-                        rate = item.get("rate", 0)
-                        if age >= 0 and rate > 0:
-                            config["depreciation_rates"][age] = rate
+                    item = dep_result.data[0]
+                    retained = [
+                        float(item.get("year_1") or 0),
+                        float(item.get("year_2") or 0),
+                        float(item.get("year_3") or 0),
+                        float(item.get("year_4") or 0),
+                        float(item.get("year_5") or 0),
+                        float(item.get("year_6_plus") or 0),
+                    ]
+                    if all(0 < value <= 1 for value in retained):
+                        config["depreciation_rates"] = {
+                            age: max(0.0, min(0.95, 1.0 - (retained[age] / (retained[age - 1] if age else 1.0))))
+                            for age in range(6)
+                        }
+                        config["depreciation_rates"][6] = config["depreciation_rates"][5]
+                        for age in range(7, 16):
+                            config["depreciation_rates"][age] = config["depreciation_rates"][6]
             except Exception as e:
-                logger.warning(f"Could not load depreciation rates from DB: {e}")
+                logger.warning(f"Could not load depreciation schedule from DB; using fallback estimates: {e}")
 
             # ─── Load tyre configuration ────────────────────────────
             try:
