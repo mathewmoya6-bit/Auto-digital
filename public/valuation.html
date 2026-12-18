@@ -1684,7 +1684,7 @@
                 </div>
                 <div class="physical-location-panel">
                     <strong>📍 Physical location evidence</strong>
-                    <div>Capture the device's current GPS position when you are physically with the vehicle. The county selector above is only a valuation input, not proof of location.</div>
+                    <div>Capture the device's current GPS position when you are physically with the vehicle. You can do this before or after uploading photos. The county selector above is only a valuation input, not proof of location.</div>
                     <button type="button" id="captureLocationBtn">Capture current GPS location</button>
                     <div class="location-state" id="physicalLocationStatus">Not captured — no physical coordinates will be shown as verified.</div>
                 </div>
@@ -3654,6 +3654,15 @@
                             capturedAt: new Date(position.timestamp || Date.now()).toISOString(),
                             status: validKenya && accurate ? 'captured_review' : 'flagged'
                         };
+                        // Re-check previously uploaded photo GPS against this fresh device fix.
+                        this.state.photos = this.state.photos.map((photo, index, allPhotos) => {
+                            if (!photo.dataUrl) return photo;
+                            const duplicate = !!photo.fileHash && allPhotos.some((other, otherIndex) => otherIndex !== index && other.fileHash === photo.fileHash);
+                            const check = this.ui.photoProcessor.assessAuthenticity(photo.metadata, photo.gps, duplicate, point);
+                            return { ...photo, status: check.flagged ? 'flagged' : 'review', reason: check.reason, gpsStatus: check.gpsStatus };
+                        });
+                        this.ui.renderPhotoGrid(this.state.photos);
+                        this.ui.updatePhotoSummary(this.state.photos);
                         const flagged = !validKenya || !accurate;
                         if (statusEl) {
                             statusEl.className = 'location-state ' + (flagged ? 'flagged' : 'captured');
@@ -3691,7 +3700,7 @@
                     if (result.success) {
                         this.state.photos[index] = {
                             dataUrl: result.dataUrl, fileName: result.fileName, fileHash: result.fileHash,
-                            gps: result.gps, gpsStatus: result.authenticity.gpsStatus,
+                            metadata: result.metadata, gps: result.gps, gpsStatus: result.authenticity.gpsStatus,
                             status: result.flagged ? 'flagged' : 'review',
                             reason: result.authenticity.reason
                         };
