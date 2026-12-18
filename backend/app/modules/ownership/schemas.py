@@ -51,6 +51,23 @@ class OwnershipCostRequest(BaseModel):
         description="Optional fuel price in KES/litre",
     )
 
+    # Inputs shared with the existing calculate_vehicle_ownership(jsonb)
+    # SQL function so the API and browser calculator use one calculation engine.
+    purchase_price: Optional[float] = Field(default=None, ge=0)
+    down_payment: float = Field(default=0, ge=0)
+    loan_term_years: int = Field(default=3, ge=0, le=15)
+    interest_rate: float = Field(default=0, ge=0, le=100)
+    fuel_type: Optional[str] = None
+    region: str = "Nairobi"
+    insurance_rate: float = Field(default=3, ge=0, le=100)
+    maintenance_cost_per_km: float = Field(default=1.5, ge=0)
+    tyre_cost_per_km: float = Field(default=0.8, ge=0)
+    include_inflation: bool = True
+    inflation_rate: float = Field(default=2.0, ge=0, le=100)
+    years: int = Field(default=5, ge=1, le=20)
+    vehicle_type: str = "ice"
+    purchase_type: str = "cash"
+
     trip_type: str = Field(
         default="mixed",
         description="urban, highway, mixed or offroad",

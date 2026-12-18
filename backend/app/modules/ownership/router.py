@@ -42,7 +42,7 @@ async def calculate_ownership(
         vehicle_crsp_id
 
     Calculation source:
-        calculate_vehicle_running_cost_v2()
+        calculate_vehicle_ownership(jsonb)
     """
 
     try:
@@ -108,7 +108,7 @@ async def ownership_health():
         "status": "ok",
         "module": "ownership",
         "calculation_source": (
-            "calculate_vehicle_running_cost_v2"
+            "calculate_vehicle_ownership(jsonb)"
         ),
         "vehicle_source": "vehicle_crsp",
     }

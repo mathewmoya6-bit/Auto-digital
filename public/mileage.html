@@ -718,7 +718,7 @@
                 VIEW_NAME: 'vehicle_crsp_lookup',
                 CRSP_TABLE: 'vehicle_crsp_prices',
                 RESULTS_TABLE: 'running_cost_calculations',
-                RATES_TABLE: 'vehicle_running_cost_rates',
+                RATES_TABLE: 'mileage_rates',
                 OWNERSHIP_TABLE: 'vehicle_running_costs',
                 API_BASE: 'https://auto-digital.onrender.com/api/v1',
                 DASHBOARD_URL: '/dashboard.html',
@@ -1364,6 +1364,8 @@
                         console.log(`✅ Loaded variant: ${v.make} ${v.model} ${v.engine_capacity}cc`);
                         return {
                             variant_id: v.crsp_id,
+                            make_id: v.make_id,
+                            model_id: v.model_id,
                             make_name: v.make,
                             model_name: v.model,
                             variant_name: v.model,
@@ -1828,40 +1830,29 @@
 
             // ─── RATES LOOKUP ───────────────────────────────────────────
             async function fetchRunningCostRate(variant, annualKm) {
-                if (!supabaseClient || !variant) return null;
+                if (!supabaseClient || !variant || !variant.make_id || !variant.model_id) return null;
                 try {
                     const today = new Date().toISOString().slice(0, 10);
-                    let query = supabaseClient
+                    const { data, error } = await supabaseClient
                         .from(CONFIG.RATES_TABLE)
                         .select('*')
-                        .eq('engine_capacity_id', variant.variant_id)
-                        .eq('is_active', true)
-                        .lte('effective_date', today)
-                        .order('effective_date', { ascending: false });
+                        .eq('make_id', variant.make_id)
+                        .eq('model_id', variant.model_id)
+                        .eq('manufacture_year', variant.manufacture_year)
+                        .lte('effective_from', today)
+                        .order('effective_from', { ascending: false });
 
-                    if (variant.fuel_type_name) {
-                        query = query.eq('fuel_type', variant.fuel_type_name);
-                    }
-
-                    const { data, error } = await query;
                     if (error) throw error;
-                    if (!data || data.length === 0) {
-                        console.warn('⚠️ No vehicle_running_cost_rates row for engine_capacity_id ' +
-                            `${variant.variant_id} (fuel_type=${variant.fuel_type_name}).`);
-                        return null;
-                    }
-
-                    const candidates = data.filter(r => {
-                        const notExpired = !r.effective_to || r.effective_to >= today;
-                        const mileageOk =
-                            (r.annual_mileage_from == null || annualKm >= r.annual_mileage_from) &&
-                            (r.annual_mileage_to == null || annualKm <= r.annual_mileage_to);
-                        return notExpired && mileageOk;
+                    const candidates = (data || []).filter(rate => {
+                        const notExpired = !rate.effective_to || rate.effective_to >= today;
+                        const mileageMatches =
+                            (rate.annual_km_from == null || annualKm >= rate.annual_km_from) &&
+                            (rate.annual_km_to == null || annualKm <= rate.annual_km_to);
+                        return notExpired && mileageMatches && Number(rate.rate_per_km) > 0;
                     });
-
-                    return (candidates.length > 0 ? candidates : data)[0];
+                    return candidates[0] || null;
                 } catch (e) {
-                    console.warn('⚠️ vehicle_running_cost_rates lookup failed:', e.message);
+                    console.warn('Mileage-rate lookup unavailable; saving the calculated result without an administered rate:', e.message);
                     return null;
                 }
             }
@@ -1915,12 +1906,10 @@
             async function saveCalculationResult(result, variant, distance, annualKm, fuelPrice) {
                 try {
                     const rateRow = await fetchRunningCostRate(variant, annualKm);
-                    if (!rateRow) {
-                        console.error('❌ Skipping save: no matching vehicle_running_cost_rates row.');
-                        showToast('⚠️ Calculation shown, but not saved — no rate row for this vehicle yet', 'warning');
-                        return null;
-                    }
 
+                    // The calculation engine produces the actual rate for this
+                    // vehicle and trip. A missing admin tariff must not discard
+                    // a valid calculation; running_cost_rate_id is nullable.
                     const row = buildCalculationRow({
                         result,
                         variant,
