@@ -1,3 +1,9 @@
+# Ownership package imports its router at package import time. Supply a harmless
+# client for that module-level router instance; these tests exercise only the
+# pure request/payload and response-normalization contracts.
+import app.core.database
+app.core.database.get_supabase = lambda: object()
+
 from app.modules.ownership.engine import OwnershipEngine
 from app.modules.ownership.schemas import OwnershipCostRequest
 
