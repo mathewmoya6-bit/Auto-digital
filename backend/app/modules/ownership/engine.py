@@ -12,7 +12,7 @@ Architecture:
        ↓
     vehicle_crsp
        ↓
-    calculate_vehicle_running_cost_v2()
+    calculate_vehicle_ownership(jsonb)
 
 The PostgreSQL function remains the calculation source of truth.
 
@@ -156,7 +156,7 @@ class OwnershipEngine:
         """
         Build the exact JSON payload expected by:
 
-            calculate_vehicle_running_cost_v2(jsonb)
+            calculate_vehicle_ownership(jsonb)
         """
 
         payload: Dict[str, Any] = {
