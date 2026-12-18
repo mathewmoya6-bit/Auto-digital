@@ -9,6 +9,24 @@ from app.modules.running_cost.schemas import RunningCostRequest
 logger = logging.getLogger(__name__)
 
 
+# Generic preventive-maintenance baseline for planning only. Always defer to
+# the vehicle manufacturer's service booklet where its interval differs.
+STANDARD_MAINTENANCE_SCHEDULE = [
+    {"item": "Engine oil and oil filter", "interval_km": 10000, "interval_months": 12, "notes": "Use the OEM oil grade/specification; shorten interval for severe use."},
+    {"item": "Tyre rotation, pressure and condition", "interval_km": 10000, "interval_months": 6, "notes": "Inspect alignment, balance and uneven wear as needed."},
+    {"item": "Brake pads, discs, hoses and fluid condition", "interval_km": 10000, "interval_months": 12, "notes": "Replace parts only when inspection or wear limits require."},
+    {"item": "Engine air filter", "interval_km": 20000, "interval_months": 24, "notes": "Inspect more often in dusty operating conditions."},
+    {"item": "Cabin air filter", "interval_km": 15000, "interval_months": 12, "notes": "Inspect more often in dusty conditions."},
+    {"item": "Fuel filter (where serviceable)", "interval_km": 30000, "interval_months": 24, "notes": "Diesel and market-specific intervals vary; follow OEM specification."},
+    {"item": "Spark plugs (petrol, type-dependent)", "interval_km": 60000, "interval_months": 48, "notes": "Iridium/platinum and conventional plugs have different intervals."},
+    {"item": "Brake fluid", "interval_km": 40000, "interval_months": 24, "notes": "Replace at the earlier time or distance interval where specified."},
+    {"item": "Coolant", "interval_km": 100000, "interval_months": 60, "notes": "Coolant chemistry and first-change interval are OEM-specific."},
+    {"item": "Transmission, differential and transfer-case fluids", "interval_km": 60000, "interval_months": 48, "notes": "Applicable components and intervals depend on drivetrain and transmission."},
+    {"item": "Timing belt (if fitted)", "interval_km": 100000, "interval_months": 60, "notes": "Critical engine-specific interval; verify exact OEM limit. Not applicable to timing chains unless specified."},
+    {"item": "Battery, belts, hoses, suspension and steering inspection", "interval_km": 20000, "interval_months": 12, "notes": "Inspect condition and replace only as required."},
+]
+
+
 class RunningCostService:
     """Service for running cost calculations"""
 
@@ -40,10 +58,12 @@ class RunningCostService:
             "cng": 2.00
         }
 
+        # Owner-approved annual insurance assumptions; these are not insurer quotations.
         self._default_insurance_rates = {
-            "comprehensive": 0.04,
-            "third_party": 0.015
+            "comprehensive": 0.06,
+            "third_party": 0.0
         }
+        self._default_insurance_fixed_amounts = {"third_party": 7500.0}
 
         self._default_depreciation_rates = {
             0: 0.20, 1: 0.18, 2: 0.15, 3: 0.12,
@@ -75,9 +95,20 @@ class RunningCostService:
                 "fuel_prices": {},
                 "maintenance_rates": {},
                 "insurance_rates": {},
+                "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
                 "depreciation_rates": {},
                 "tyre_lifespan_km": self._default_tyre_lifespan_km,
-                "tyre_cost_per_set": self._default_tyre_cost_per_set
+                "tyre_cost_per_set": self._default_tyre_cost_per_set,
+                "vehicle_category_rates": [],
+                "engine_settings": {},
+                "data_sources": {
+                    "fuel": "fallback estimate",
+                    "fuel_efficiency": "fallback estimate",
+                    "maintenance_and_repairs": "fallback estimate",
+                    "tyres": "fallback estimate",
+                    "insurance": "fallback estimate",
+                    "depreciation": "fallback estimate"
+                }
             }
 
             # ─── Load fuel prices ──────────────────────────────────
@@ -93,6 +124,7 @@ class RunningCostService:
                 )
 
                 if fuel_result.data:
+                    config["data_sources"]["fuel"] = "EPRA regional fuel-price database"
                     for item in fuel_result.data:
                         fuel_type = str(item.get("fuel_type") or "").strip().lower()
                         price = float(item.get("price") or 0)
@@ -109,6 +141,7 @@ class RunningCostService:
                     .execute()
 
                 if maint_result.data:
+                    config["data_sources"]["maintenance_and_repairs"] = "Admin-configured fuel-type maintenance rates"
                     for item in maint_result.data:
                         fuel_type = item.get("fuel_type", "").strip().lower()
                         rate = item.get("rate_per_km", 0)
@@ -117,39 +150,65 @@ class RunningCostService:
             except Exception as e:
                 logger.warning(f"Could not load maintenance rates from DB: {e}")
 
-            # ─── Load insurance rates ──────────────────────────────
+            # ─── Load insurance rates (production schema) ────────────
+            # insurance_rates stores base_rate, not rate/active. Rows are
+            # effective-dated and may be scoped to a vehicle type.
             try:
+                today = datetime.utcnow().date().isoformat()
                 ins_result = self.supabase.table("insurance_rates")\
-                    .select("insurance_type, rate")\
-                    .eq("active", True)\
+                    .select("vehicle_type, insurance_type, base_rate, minimum_premium, maximum_premium, fixed_amount, effective_from, effective_to")\
                     .execute()
 
                 if ins_result.data:
+                    config["data_sources"]["insurance"] = "Admin-configured insurance rates"
                     for item in ins_result.data:
-                        ins_type = item.get("insurance_type", "").strip().lower()
-                        rate = item.get("rate", 0)
+                        ins_type = str(item.get("insurance_type") or "").strip().lower()
+                        rate = float(item.get("base_rate") or 0)
+                        starts = item.get("effective_from")
+                        ends = item.get("effective_to")
+                        if starts and starts > today:
+                            continue
+                        if ends and ends < today:
+                            continue
+                        fixed_amount = float(item.get("fixed_amount") or 0)
                         if ins_type and rate > 0:
                             config["insurance_rates"][ins_type] = rate
+                        if ins_type and fixed_amount > 0:
+                            config.setdefault("insurance_fixed_amounts", {})[ins_type] = fixed_amount
             except Exception as e:
-                logger.warning(f"Could not load insurance rates from DB: {e}")
+                logger.warning(f"Could not load insurance rates from DB; using labelled estimate defaults: {e}")
 
-            # ─── Load depreciation rates ────────────────────────────
+            # ─── Load depreciation schedule (production schema) ─────
+            # Stored values are residual-value factors by ownership year,
+            # not age_years/rate rows. Convert residual factors into annual
+            # declining-balance depreciation rates for the calculator.
             try:
                 dep_result = self.supabase.table("depreciation_rates")\
-                    .select("age_years, rate")\
-                    .eq("active", True)\
-                    .order("age_years", ascending=True)\
+                    .select("year_1, year_2, year_3, year_4, year_5, year_6_plus")\
+                    .limit(1)\
                     .execute()
 
                 if dep_result.data:
-                    config["depreciation_rates"] = {}
-                    for item in dep_result.data:
-                        age = item.get("age_years", 0)
-                        rate = item.get("rate", 0)
-                        if age >= 0 and rate > 0:
-                            config["depreciation_rates"][age] = rate
+                    item = dep_result.data[0]
+                    retained = [
+                        float(item.get("year_1") or 0),
+                        float(item.get("year_2") or 0),
+                        float(item.get("year_3") or 0),
+                        float(item.get("year_4") or 0),
+                        float(item.get("year_5") or 0),
+                        float(item.get("year_6_plus") or 0),
+                    ]
+                    if all(0 < value <= 1 for value in retained):
+                        config["data_sources"]["depreciation"] = "Database residual-value schedule"
+                        config["depreciation_rates"] = {
+                            age: max(0.0, min(0.95, 1.0 - (retained[age] / (retained[age - 1] if age else 1.0))))
+                            for age in range(6)
+                        }
+                        config["depreciation_rates"][6] = config["depreciation_rates"][5]
+                        for age in range(7, 16):
+                            config["depreciation_rates"][age] = config["depreciation_rates"][6]
             except Exception as e:
-                logger.warning(f"Could not load depreciation rates from DB: {e}")
+                logger.warning(f"Could not load depreciation schedule from DB; using fallback estimates: {e}")
 
             # ─── Load tyre configuration ────────────────────────────
             try:
@@ -159,6 +218,7 @@ class RunningCostService:
                     .execute()
 
                 if tyre_result.data:
+                    config["data_sources"]["tyres"] = "Admin-configured tyre cost and lifespan"
                     for item in tyre_result.data:
                         key = item.get("config_key", "")
                         value = item.get("config_value", 0)
@@ -168,6 +228,30 @@ class RunningCostService:
                             config["tyre_cost_per_set"] = value
             except Exception as e:
                 logger.warning(f"Could not load tyre config from DB: {e}")
+
+            # ─── Load the settings already maintained in Admin ──────
+            # The admin dashboard stores global ownership defaults and
+            # optional per-category assumptions in public.settings.
+            try:
+                settings_result = self.supabase.table("settings")\
+                    .select("key, value")\
+                    .in_("key", ["engine_settings", "running_cost_rates"])\
+                    .execute()
+                for setting in settings_result.data or []:
+                    key = setting.get("key")
+                    value = setting.get("value") or {}
+                    if key == "engine_settings" and isinstance(value, dict):
+                        config["engine_settings"] = value
+                        if value.get("tyre_lifespan") and float(value["tyre_lifespan"]) > 0:
+                            config["tyre_lifespan_km"] = float(value["tyre_lifespan"])
+                        if value.get("tyre_cost_per_set") and float(value["tyre_cost_per_set"]) > 0:
+                            config["tyre_cost_per_set"] = float(value["tyre_cost_per_set"])
+                        if value.get("tyre_lifespan") or value.get("tyre_cost_per_set"):
+                            config["data_sources"]["tyres"] = "Admin global tyre assumptions"
+                    elif key == "running_cost_rates" and isinstance(value, list):
+                        config["vehicle_category_rates"] = value
+            except Exception as e:
+                logger.warning(f"Could not load Admin running-cost settings: {e}")
 
             # Hybrid vehicles use petrol; LPG vehicles share the LPG market rate.
             if config["fuel_prices"].get("petrol"):
@@ -187,9 +271,28 @@ class RunningCostService:
             for ins_type, rate in self._default_insurance_rates.items():
                 if ins_type not in config["insurance_rates"]:
                     config["insurance_rates"][ins_type] = rate
+            for ins_type, amount in self._default_insurance_fixed_amounts.items():
+                config.setdefault("insurance_fixed_amounts", {}).setdefault(ins_type, amount)
 
             if not config["depreciation_rates"]:
                 config["depreciation_rates"] = self._default_depreciation_rates
+
+            # Use the global Admin defaults only when a more specific rate
+            # table has not supplied a value.
+            engine_settings = config.get("engine_settings") or {}
+            global_maintenance = engine_settings.get("maintenance_rate")
+            if global_maintenance and config["data_sources"]["maintenance_and_repairs"] == "fallback estimate":
+                for fuel_type in config["maintenance_rates"]:
+                    config["maintenance_rates"][fuel_type] = float(global_maintenance)
+                    config["data_sources"]["maintenance_and_repairs"] = "Admin global maintenance & repairs assumption"
+            global_insurance = engine_settings.get("insurance_rate")
+            if global_insurance and config["data_sources"]["insurance"] == "fallback estimate":
+                config["insurance_rates"]["comprehensive"] = float(global_insurance)
+                config["data_sources"]["insurance"] = "Admin global insurance assumption"
+            global_depreciation = engine_settings.get("depreciation_rate")
+            if global_depreciation and config["data_sources"]["depreciation"] == "fallback estimate":
+                config["depreciation_rates"] = {age: float(global_depreciation) for age in range(16)}
+                config["data_sources"]["depreciation"] = "Admin global depreciation assumption"
 
             self._config_cache = config
             self._config_cache_time = current_time
@@ -209,9 +312,20 @@ class RunningCostService:
             "fuel_prices": self._default_fuel_prices.copy(),
             "maintenance_rates": self._default_maintenance_rates.copy(),
             "insurance_rates": self._default_insurance_rates.copy(),
+            "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
             "depreciation_rates": self._default_depreciation_rates.copy(),
             "tyre_lifespan_km": self._default_tyre_lifespan_km,
-            "tyre_cost_per_set": self._default_tyre_cost_per_set
+            "tyre_cost_per_set": self._default_tyre_cost_per_set,
+            "vehicle_category_rates": [],
+            "engine_settings": {},
+            "data_sources": {
+                "fuel": "fallback estimate",
+                "fuel_efficiency": "fallback estimate",
+                "maintenance_and_repairs": "fallback estimate",
+                "tyres": "fallback estimate",
+                "insurance": "fallback estimate",
+                "depreciation": "fallback estimate"
+            }
         }
 
     # ─── VARIANT DATA + CRSP PRICE (single source of truth) ────────
@@ -434,13 +548,36 @@ class RunningCostService:
         config = await self._load_config_from_db()
 
         # ─── Fuel type normalization ────────────────────────────────
-        fuel_type = (variant.get("fuel_type_name") or "petrol").strip().lower()
+        fuel_type = (getattr(request, "fuel_type", None) or variant.get("fuel_type_name") or "petrol").strip().lower()
         fuel_type_map = {
             "petrol": "petrol", "gasoline": "petrol", "diesel": "diesel",
             "electric": "electric", "ev": "electric", "hybrid": "hybrid",
             "lpg": "lpg", "cng": "cng", "gas": "gas"
         }
         fuel_type = fuel_type_map.get(fuel_type, fuel_type)
+
+        # Match the category assumptions maintained by the Admin dashboard.
+        body_type = str(variant.get("body_type_name") or "").strip().lower()
+        if fuel_type == "electric":
+            category_key = "electric vehicle"
+        elif any(token in body_type for token in ("pickup", "pick-up", "truck", "lorry")):
+            category_key = "pickup / truck"
+        elif any(token in body_type for token in ("suv", "crossover", "4x4")):
+            category_key = "suv / crossover"
+        else:
+            category_key = "sedan / small car"
+        category_rate = next(
+            (item for item in config.get("vehicle_category_rates", [])
+             if str(item.get("category") or "").strip().lower() == category_key),
+            None
+        )
+        if category_rate:
+            if float(category_rate.get("fuel_l_per_100km") or 0) > 0:
+                config["data_sources"]["fuel_efficiency"] = "Admin vehicle-category fuel-consumption assumption"
+            if float(category_rate.get("maintenance_per_km") or 0) > 0:
+                config["data_sources"]["maintenance_and_repairs"] = "Admin vehicle-category maintenance & repairs assumption"
+            if float(category_rate.get("insurance_pct") or 0) > 0:
+                config["data_sources"]["insurance"] = "Admin vehicle-category insurance assumption"
 
         if fuel_type not in config["fuel_prices"]:
             fuel_type = "petrol"
@@ -461,9 +598,12 @@ class RunningCostService:
         logger.info(f"📊 Insurance value: {insured_value}")
 
         # ─── FUEL CONSUMPTION from variant ──────────────────────────
-        fuel_efficiency = variant.get("fuel_consumption_combined")
+        category_consumption = float((category_rate or {}).get("fuel_l_per_100km") or 0)
+        fuel_efficiency = (100.0 / category_consumption) if category_consumption > 0 else variant.get("fuel_consumption_combined")
         if fuel_efficiency and fuel_efficiency > 0:
             fuel_efficiency = float(fuel_efficiency)
+            if config["data_sources"]["fuel_efficiency"] == "fallback estimate":
+                config["data_sources"]["fuel_efficiency"] = "Vehicle specification database"
             logger.info(f"📊 Fuel consumption from DB: {fuel_efficiency} km/L")
         else:
             # Fallback calculation if NULL
@@ -472,6 +612,7 @@ class RunningCostService:
             )
             if fuel_efficiency <= 0:
                 fuel_efficiency = 10.0
+            config["data_sources"]["fuel_efficiency"] = "Estimated from engine size, age and driving cycle"
             logger.info(f"📊 Fuel consumption calculated: {fuel_efficiency} km/L")
 
         # ─── Fuel price from DB ──────────────────────────────────────
@@ -506,7 +647,8 @@ class RunningCostService:
         logger.info(f"📊 Fuel cost per km: {fuel_cost_per_km}, trip: {fuel_cost_trip}")
 
         # Maintenance cost
-        maintenance_rate = config["maintenance_rates"].get(fuel_type, 2.50)
+        category_maintenance = float((category_rate or {}).get("maintenance_per_km") or 0)
+        maintenance_rate = category_maintenance if category_maintenance > 0 else config["maintenance_rates"].get(fuel_type, 2.50)
         age_factor = 1 + (vehicle_age * 0.05)
         maintenance_cost_per_km = maintenance_rate * age_factor * driving_factor
         maintenance_cost_trip = maintenance_cost_per_km * request.distance
@@ -518,11 +660,15 @@ class RunningCostService:
         logger.info(f"📊 Tyre cost per km: {tyre_cost_per_km}")
 
         # Insurance cost (using insurance_value instead of purchase_price)
-        insurance_type = getattr(request, 'insurance_type', 'comprehensive')
-        insurance_rate = config["insurance_rates"].get(
-            insurance_type, config["insurance_rates"].get("comprehensive", 0.04)
-        )
-        annual_insurance = insured_value * insurance_rate
+        insurance_type = str(getattr(request, "insurance_type", "comprehensive") or "comprehensive").strip().lower()
+        if insurance_type in ("third_party", "third-party", "third party"):
+            insurance_type = "third_party"
+            annual_insurance = float(config.get("insurance_fixed_amounts", {}).get("third_party", 7500.0))
+            insurance_rate = 0.0
+        else:
+            insurance_type = "comprehensive"
+            annual_insurance = insured_value * 0.06
+            insurance_rate = 0.06
         insurance_per_km = annual_insurance / max(request.annual_mileage, 1)
         insurance_cost_trip = insurance_per_km * request.distance
         logger.info(f"📊 Insurance rate: {insurance_rate}, annual: {annual_insurance}, per km: {insurance_per_km}")
@@ -639,7 +785,8 @@ class RunningCostService:
             include_tyres,
             include_maintenance,
             include_depreciation,
-            insured_value
+            insured_value,
+            insurance_type
         )
 
         # ─── Build response ──────────────────────────────────────────
@@ -702,6 +849,7 @@ class RunningCostService:
                 "costs": {
                     "fuel": round(fuel_cost_trip, 2),
                     "service": round(maintenance_cost_trip, 2),
+                    "maintenance_and_repairs": round(maintenance_cost_trip, 2),
                     "tyres": round(tyre_cost_trip, 2),
                     "insurance": round(insurance_cost_trip, 2),
                     "depreciation": round(depreciation_cost_trip, 2)
@@ -756,6 +904,16 @@ class RunningCostService:
                 },
                 "calculated_at": datetime.utcnow().isoformat(),
                 "finance": finance_data,
+                "data_sources": config.get("data_sources", {}),
+                "maintenance_schedule": STANDARD_MAINTENANCE_SCHEDULE,
+                "maintenance_schedule_note": "Generic preventive-maintenance planning baseline; the manufacturer service booklet takes precedence. Maintenance cost remains an estimate based on configured KES/km assumptions until local make/model parts and labour prices are verified.",
+                "assumptions": {
+                    "vehicle_cost_category": (category_rate or {}).get("category", category_key),
+                    "maintenance_and_repairs_per_km": round(maintenance_rate, 2),
+                    "tyre_cost_per_set": round(float(config["tyre_cost_per_set"]), 2),
+                    "tyre_lifespan_km": round(float(config["tyre_lifespan_km"]), 0),
+                    "insurance_rate": round(float(insurance_rate), 4)
+                },
                 "options": {
                     "include_insurance": include_insurance,
                     "include_tyres": include_tyres,
@@ -869,7 +1027,8 @@ class RunningCostService:
                                   include_tyres: bool,
                                   include_maintenance: bool,
                                   include_depreciation: bool,
-                                  insured_value: float) -> List[Dict[str, Any]]:
+                                  insured_value: float,
+                                  insurance_type: str = "comprehensive") -> List[Dict[str, Any]]:
         """Calculate 5-year cost projection"""
         data = []
         current_value = purchase_price
@@ -887,8 +1046,8 @@ class RunningCostService:
             service_cost = maintenance_rate * annual_mileage * (1 + (age * 0.03)) * driving_factor
             tyre_cost = tyre_cost_per_km * annual_mileage
             
-            # Use insured_value for insurance projection
-            insurance_cost = insured_value * insurance_rate * (1 - min(age * 0.02, 0.4))
+            # Apply the approved annual insurance assumption in every projection year.
+            insurance_cost = 7500.0 if insurance_type == "third_party" else insured_value * 0.06
             
             if not include_insurance:
                 insurance_cost = 0
