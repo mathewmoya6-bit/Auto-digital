@@ -8,7 +8,7 @@ Authoritative vehicle source:
     public.vehicle_crsp
 
 Authoritative calculation:
-    public.calculate_vehicle_running_cost_v2(jsonb)
+    public.calculate_vehicle_ownership(jsonb)
 
 This repository deliberately does NOT access:
     public.user_vehicles
@@ -82,7 +82,7 @@ class OwnershipRepository:
 
         PostgreSQL function:
 
-            public.calculate_vehicle_running_cost_v2(jsonb)
+            public.calculate_vehicle_ownership(jsonb)
         """
 
         try:
