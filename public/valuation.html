@@ -676,6 +676,12 @@
         .photo-authenticity-summary .ok { color: var(--green); }
         .photo-authenticity-summary .warn { color: var(--amber); }
         .photo-authenticity-summary .proceed-note { color: var(--text-muted); font-style: italic; }
+        .physical-location-panel { margin: 10px 0 14px; padding: 10px 12px; border: 1px solid var(--border-light); border-radius: 8px; background: rgba(255,255,255,0.025); font-size: 10px; color: var(--text-secondary); }
+        .physical-location-panel button { margin-top: 8px; border: 1px solid rgba(234,179,8,.35); border-radius: 6px; padding: 7px 11px; background: rgba(234,179,8,.1); color: var(--amber); font-weight: 700; cursor: pointer; }
+        .physical-location-panel .location-state { margin-top: 6px; color: var(--text-muted); overflow-wrap: anywhere; }
+        .physical-location-panel .location-state.flagged { color: #f87171; }
+        .physical-location-panel .location-state.captured { color: #fbbf24; }
+        .physical-location-report { display:none; margin:10px 0; padding:10px 12px; border:1px solid var(--border-light); border-radius:8px; font-size:10px; color:var(--text-secondary); overflow-wrap:anywhere; }
         .result-card {
             background: var(--bg-panel);
             border: 1px solid var(--border);
@@ -1674,7 +1680,13 @@
                 <div class="panel-label"><span class="num">📷</span> Vehicle Photos <span style="color:#64748b;font-weight:500;text-transform:none;letter-spacing:0;">(up to 4)</span></div>
                 <div class="photo-grid" id="photoGrid" role="group" aria-label="Upload up to 4 vehicle photos"></div>
                 <div class="photo-authenticity-summary" id="photoAuthSummary">
-                    📤 Upload clear photos of the front, rear, sides and interior. Each photo is automatically screened for signs it may be an AI-generated or non-original image.
+                    📤 Upload clear photos of the actual vehicle. Automated checks can flag suspicious files, but metadata alone cannot prove an image is genuine.
+                </div>
+                <div class="physical-location-panel">
+                    <strong>📍 Physical location evidence</strong>
+                    <div>Capture the device's current GPS position when you are physically with the vehicle. You can do this before or after uploading photos. The county selector above is only a valuation input, not proof of location.</div>
+                    <button type="button" id="captureLocationBtn">Capture current GPS location</button>
+                    <div class="location-state" id="physicalLocationStatus">Not captured — no physical coordinates will be shown as verified.</div>
                 </div>
 
                 <div class="loading-steps" id="loadingSteps">
@@ -1819,13 +1831,10 @@
                     <!-- Photo Authenticity Warning in Report -->
                     <div id="photoWarningSection" style="display:none; margin: 12px 0; padding: 12px 16px; background: rgba(234,179,8,0.08); border: 1px solid rgba(234,179,8,0.2); border-radius: 8px;">
                         <p style="font-size: 11px; color: #eab308; margin: 0;">
-                            <strong>⚠️ Photo Authenticity Note:</strong> One or more uploaded photos were flagged during the automated metadata screening. 
-                            This does not mean the images are definitely AI-generated or fake — many legitimate photos (e.g. screenshots, 
-                            images shared via messaging apps, or photos taken with older cameras) may lack metadata. 
-                            The valuation below is provided for informational purposes only and should not be relied upon as a certified appraisal. 
-                            We strongly recommend a physical inspection before any financial decision.
+                            <strong>⚠️ Photo integrity review:</strong> One or more images lack reliable provenance or triggered a suspicious-file check. Camera metadata is not proof of authenticity; a clean result does not rule out editing, AI generation or reuse. A human inspection is required before treating the images as evidence.
                         </p>
                     </div>
+                    <div id="physicalLocationReport" class="physical-location-report"></div>
 
                     <div id="reportPhotosSection" style="display:none;">
                         <div class="panel-label" style="margin-top:0;"><span class="num">📷</span> Vehicle Photos</div>
@@ -2092,56 +2101,93 @@
 
                 async extractMetadata(file) {
                     try {
-                        if (typeof exifr === 'undefined') return null;
-                        return await exifr.parse(file, ['Make', 'Model', 'Software', 'DateTimeOriginal']);
+                        if (typeof exifr === 'undefined') return { metadata: null, gps: null };
+                        const metadata = await exifr.parse(file, ['Make', 'Model', 'Software', 'DateTimeOriginal']);
+                        const gps = typeof exifr.gps === 'function' ? await exifr.gps(file).catch(() => null) : null;
+                        return { metadata: metadata || null, gps: gps || null };
                     } catch {
-                        return null;
+                        return { metadata: null, gps: null };
                     }
                 }
 
-                assessAuthenticity(metadata) {
-                    const aiPatterns = [
-                        'midjourney', 'dall-e', 'stable diffusion', 
-                        'firefly', 'dreamstudio', 'leonardo.ai', 'runwayml'
-                    ];
+                isKenyaCoordinate(lat, lon) {
+                    return Number.isFinite(lat) && Number.isFinite(lon)
+                        && lat >= -5.2 && lat <= 5.3 && lon >= 33.5 && lon <= 42.5
+                        && !(Math.abs(lat) < 0.000001 && Math.abs(lon) < 0.000001);
+                }
 
-                    if (metadata?.Software) {
-                        const software = metadata.Software.toLowerCase();
-                        if (aiPatterns.some(pattern => software.includes(pattern))) {
-                            return { 
-                                authentic: false, 
-                                reason: `AI generation tool detected: ${metadata.Software}`
-                            };
-                        }
-                    }
+                distanceKm(a, b) {
+                    const rad = value => value * Math.PI / 180;
+                    const dLat = rad(b.latitude - a.latitude);
+                    const dLon = rad(b.longitude - a.longitude);
+                    const x = Math.sin(dLat / 2) ** 2
+                        + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLon / 2) ** 2;
+                    return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+                }
+
+                async hashFile(file) {
+                    if (!window.crypto?.subtle) return null;
+                    const digest = await window.crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+                    return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+                }
+
+                assessAuthenticity(metadata, gps, duplicate, deviceLocation) {
+                    const flags = [];
+                    const aiPatterns = ['midjourney', 'dall-e', 'stable diffusion', 'firefly', 'dreamstudio', 'leonardo.ai', 'runwayml'];
+                    const software = String(metadata?.Software || '').toLowerCase();
+                    if (aiPatterns.some(pattern => software.includes(pattern))) flags.push('AI-image software metadata detected');
+                    if (duplicate) flags.push('Exact duplicate image uploaded more than once');
 
                     const hasCameraInfo = !!(metadata?.Make || metadata?.Model);
+                    if (!hasCameraInfo) flags.push('No camera provenance metadata — image needs manual review');
+
+                    let gpsStatus = 'No GPS coordinates embedded in this photo';
+                    if (gps && Number.isFinite(Number(gps.latitude)) && Number.isFinite(Number(gps.longitude))) {
+                        const photoPoint = { latitude: Number(gps.latitude), longitude: Number(gps.longitude) };
+                        if (!this.isKenyaCoordinate(photoPoint.latitude, photoPoint.longitude)) {
+                            flags.push('Photo GPS is outside the Kenya operating area or invalid');
+                            gpsStatus = 'GPS flagged: outside Kenya / invalid';
+                        } else if (deviceLocation) {
+                            const distance = this.distanceKm(photoPoint, deviceLocation);
+                            if (distance > 2) {
+                                flags.push(`Photo GPS differs from live device GPS by ${distance.toFixed(1)} km`);
+                                gpsStatus = `GPS mismatch: ${distance.toFixed(1)} km from device location`;
+                            } else {
+                                gpsStatus = `Photo GPS is within ${distance.toFixed(1)} km of the captured device location`;
+                            }
+                        } else {
+                            flags.push('Photo GPS is unverified — no fresh device location was captured for comparison');
+                            gpsStatus = 'GPS unverified: no live device location available for comparison';
+                        }
+                    } else if (gps) {
+                        flags.push('Photo GPS metadata is malformed');
+                        gpsStatus = 'GPS flagged: malformed coordinates';
+                    }
+
                     return {
-                        authentic: hasCameraInfo,
-                        reason: hasCameraInfo ? 
-                            `Camera: ${metadata.Make || ''} ${metadata.Model || ''}`.trim() : 
-                            'No camera metadata (may be screenshot)'
+                        authentic: false,
+                        flagged: flags.some(flag => flag.startsWith('AI-image') || flag.startsWith('Exact duplicate') || flag.startsWith('Photo GPS')),
+                        reason: flags.length ? flags.join('; ') : (hasCameraInfo ? 'Camera metadata found; authenticity is not proven' : 'Manual review required'),
+                        gpsStatus
                     };
                 }
 
-                async process(file) {
+                async process(file, existingPhotos = [], deviceLocation = null) {
                     const validation = this.validate(file);
-                    if (!validation.valid) {
-                        return { success: false, error: validation.error };
-                    }
+                    if (!validation.valid) return { success: false, error: validation.error };
 
                     try {
                         const dataUrl = await this.readAsDataURL(file);
-                        const metadata = await this.extractMetadata(file);
-                        const authenticity = this.assessAuthenticity(metadata);
+                        const extracted = await this.extractMetadata(file);
+                        const metadata = extracted.metadata;
+                        const gps = extracted.gps;
+                        const fileHash = await this.hashFile(file);
+                        const duplicate = !!fileHash && existingPhotos.some(photo => photo.fileHash === fileHash);
+                        const authenticity = this.assessAuthenticity(metadata, gps, duplicate, deviceLocation);
 
                         return {
-                            success: true,
-                            dataUrl,
-                            fileName: file.name,
-                            metadata,
-                            authenticity,
-                            flagged: !authenticity.authentic
+                            success: true, dataUrl, fileName: file.name, metadata, gps, fileHash,
+                            authenticity, flagged: authenticity.flagged
                         };
                     } catch (error) {
                         return { success: false, error: 'Failed to process image' };
@@ -2180,6 +2226,7 @@
                         'crspResultSection', 'rCrspMatched', 'rCrspBase', 'rCrspAge', 'rCrspRef',
                         'rCrspVariance', 'flowSteps', 'photoGrid', 'photoAuthSummary',
                         'reportPhotosSection', 'reportPhotosGrid', 'photoWarningSection',
+                        'captureLocationBtn', 'physicalLocationStatus', 'physicalLocationReport',
                         'printBtn', 'shareBtn', 'footerUrl', 'digitalSignatureSection', 'sigHash',
                         'creditsBadge', 'accessGate', 'gateIcon', 'gateTitle', 'gateText', 'gateBtn',
                         'gateRedirectNote', 'sessionUsedBanner', 'redirectCountdown',
@@ -2204,6 +2251,7 @@
 
                     // Valuation event
                     this.elements.valuateBtn?.addEventListener('click', () => this.handleValuate());
+                    this.elements.captureLocationBtn?.addEventListener('click', () => this.handleCaptureLocation?.());
 
                     // Report actions
                     this.elements.printBtn?.addEventListener('click', () => setTimeout(() => window.print(), 500));
@@ -2516,8 +2564,8 @@
                                 <img src="${p.dataUrl}" alt="Vehicle photo ${i + 1}" />
                                 <button type="button" class="photo-remove" data-index="${i}" aria-label="Remove photo ${i + 1}" title="Remove">✕</button>
                                 ${p.status === 'checking' ? '<div class="photo-scan-line"></div><div class="authenticity-badge checking">Scanning…</div>' : ''}
-                                ${p.status === 'verified' ? '<div class="authenticity-badge verified">✅ Camera metadata found</div>' : ''}
-                                ${p.status === 'flagged' ? '<div class="authenticity-badge flagged">⚠️ Flagged for review</div>' : ''}
+                                ${p.status === 'review' ? '<div class="authenticity-badge flagged">⚠️ UNVERIFIED — REVIEW</div>' : ''}
+                                ${p.status === 'flagged' ? '<div class="authenticity-badge flagged">🚩 SUSPICIOUS — FLAGGED</div>' : ''}
                             `;
                         } else {
                             slot.innerHTML = `
@@ -2569,19 +2617,19 @@
 
                     const uploaded = photos.filter(p => p.status !== 'empty');
                     if (uploaded.length === 0) {
-                        summary.innerHTML = '📤 Upload clear photos of the front, rear, sides and interior. Each photo is automatically screened for signs it may be an AI-generated or non-original image.';
+                        summary.innerHTML = '📤 Upload clear photos of the actual vehicle. No photo will be labelled verified solely because metadata exists.';
                         return;
                     }
 
                     const checking = uploaded.filter(p => p.status === 'checking').length;
                     const flagged = uploaded.filter(p => p.status === 'flagged').length;
-                    const verified = uploaded.filter(p => p.status === 'verified').length;
+                    const review = uploaded.filter(p => p.status === 'review').length;
 
                     let msg = `<strong>${uploaded.length}/${CONFIG.MAX_PHOTOS} photo${uploaded.length === 1 ? '' : 's'} uploaded.</strong> `;
                     if (checking) msg += `${checking} scanning… `;
-                    if (verified) msg += `<span class="ok">${verified} passed metadata check.</span> `;
-                    if (flagged) msg += `<span class="warn">⚠️ ${flagged} flagged for manual review — valuation will proceed with a warning on the report.</span>`;
-                    msg += ` <span class="proceed-note">(Photo screening is a heuristic — flagged images may still be genuine.)</span>`;
+                    if (review) msg += `<span class="warn">${review} need manual authenticity review.</span> `;
+                    if (flagged) msg += `<span class="warn">⚠️ ${flagged} suspicious image(s) flagged — do not rely on them as vehicle evidence.</span>`;
+                    msg += ` <span class="proceed-note">(Metadata and GPS can be edited; automated checks cannot certify an image as genuine.)</span>`;
                     summary.innerHTML = msg;
                 }
 
@@ -2599,7 +2647,7 @@
                     grid.innerHTML = uploaded.map(p => `
                         <div class="rp-item">
                             <img src="${p.dataUrl}" alt="${this.escapeHTML(p.fileName || 'Vehicle photo')}" />
-                            <div class="rp-tag ${p.status === 'flagged' ? 'warn' : 'ok'}">${p.status === 'flagged' ? '⚠️ Review' : '✅ Verified'}</div>
+                            <div class="rp-tag warn" title="${this.escapeHTML(p.gpsStatus || p.reason || 'Image authenticity not independently verified')}">${p.status === 'flagged' ? '⚠️ FLAGGED' : '⚠️ UNVERIFIED — REVIEW'}</div>
                         </div>
                     `).join('');
                     section.style.display = 'block';
@@ -3013,11 +3061,9 @@
                     this.api = null;
                     this.state = {
                         photos: Array.from({ length: CONFIG.MAX_PHOTOS }, () => ({ 
-                            dataUrl: null, 
-                            fileName: null, 
-                            status: 'empty', 
-                            reason: '' 
+                            dataUrl: null, fileName: null, status: 'empty', reason: ''
                         })),
+                        physicalLocation: null,
                         allMakes: [],
                         allModels: [],
                         allTrims: [],
@@ -3172,9 +3218,12 @@
                         await app.signOut();
                     };
 
-                    // Photo handler
+                    // Photo and physical-location handlers
                     ui.handlePhotoUpload = function(index, file) {
                         app.handlePhotoUpload(index, file);
+                    };
+                    ui.handleCaptureLocation = function() {
+                        app.capturePhysicalLocation();
                     };
 
                     // Vehicle selection handlers
@@ -3586,6 +3635,49 @@
                 }
 
                 // ─── PHOTO HANDLING ────────────────────────────────────
+                async capturePhysicalLocation() {
+                    const statusEl = this.ui.elements.physicalLocationStatus;
+                    const button = this.ui.elements.captureLocationBtn;
+                    if (!navigator.geolocation) {
+                        if (statusEl) { statusEl.className = 'location-state flagged'; statusEl.textContent = 'GPS unavailable in this browser/device. No coordinates recorded.'; }
+                        return;
+                    }
+                    if (statusEl) { statusEl.className = 'location-state'; statusEl.textContent = 'Requesting device location…'; }
+                    if (button) button.disabled = true;
+                    navigator.geolocation.getCurrentPosition(position => {
+                        const coords = position.coords;
+                        const point = { latitude: Number(coords.latitude), longitude: Number(coords.longitude) };
+                        const validKenya = this.ui.photoProcessor.isKenyaCoordinate(point.latitude, point.longitude);
+                        const accurate = Number.isFinite(coords.accuracy) && coords.accuracy <= 100;
+                        this.state.physicalLocation = {
+                            ...point, accuracy: Number(coords.accuracy),
+                            capturedAt: new Date(position.timestamp || Date.now()).toISOString(),
+                            status: validKenya && accurate ? 'captured_review' : 'flagged'
+                        };
+                        // Re-check previously uploaded photo GPS against this fresh device fix.
+                        this.state.photos = this.state.photos.map((photo, index, allPhotos) => {
+                            if (!photo.dataUrl) return photo;
+                            const duplicate = !!photo.fileHash && allPhotos.some((other, otherIndex) => otherIndex !== index && other.fileHash === photo.fileHash);
+                            const check = this.ui.photoProcessor.assessAuthenticity(photo.metadata, photo.gps, duplicate, point);
+                            return { ...photo, status: check.flagged ? 'flagged' : 'review', reason: check.reason, gpsStatus: check.gpsStatus };
+                        });
+                        this.ui.renderPhotoGrid(this.state.photos);
+                        this.ui.updatePhotoSummary(this.state.photos);
+                        const flagged = !validKenya || !accurate;
+                        if (statusEl) {
+                            statusEl.className = 'location-state ' + (flagged ? 'flagged' : 'captured');
+                            statusEl.textContent = flagged
+                                ? `GPS flagged — ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}; accuracy ${Math.round(coords.accuracy)} m. Outside Kenya or accuracy worse than 100 m.`
+                                : `Device GPS captured: ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)} (±${Math.round(coords.accuracy)} m). Captured at ${this.state.physicalLocation.capturedAt}. Not independently spoof-proof.`;
+                        }
+                        if (button) button.disabled = false;
+                        this.ui.showToast(flagged ? 'GPS location flagged for manual review' : 'Device GPS captured; it is not spoof-proof', flagged ? 'warning' : 'info');
+                    }, error => {
+                        if (statusEl) { statusEl.className = 'location-state flagged'; statusEl.textContent = 'Location not captured: ' + (error.message || 'permission denied') + '. No coordinates will be invented.'; }
+                        if (button) button.disabled = false;
+                    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+                }
+
                 async handlePhotoUpload(index, file) {
                     if (!this.state.hasAccess) {
                         this.ui.showToast('⚠️ Please pay to unlock this calculator first', 'warning');
@@ -3604,12 +3696,12 @@
                     this.ui.renderPhotoGrid(this.state.photos);
                     this.ui.updatePhotoSummary(this.state.photos);
 
-                    const result = await this.ui.photoProcessor.process(file);
+                    const result = await this.ui.photoProcessor.process(file, this.state.photos.filter((photo, photoIndex) => photoIndex !== index), this.state.physicalLocation || null);
                     if (result.success) {
                         this.state.photos[index] = {
-                            dataUrl: result.dataUrl,
-                            fileName: result.fileName,
-                            status: result.flagged ? 'flagged' : 'verified',
+                            dataUrl: result.dataUrl, fileName: result.fileName, fileHash: result.fileHash,
+                            metadata: result.metadata, gps: result.gps, gpsStatus: result.authenticity.gpsStatus,
+                            status: result.flagged ? 'flagged' : 'review',
                             reason: result.authenticity.reason
                         };
                         if (result.flagged) {
@@ -3654,7 +3746,8 @@
                         return;
                     }
 
-                    this.state.hasFlaggedPhotos = this.state.photos.some(p => p.status === 'flagged');
+                    this.state.hasFlaggedPhotos = this.state.photos.some(p => ['flagged', 'review'].includes(p.status))
+                        || (this.state.physicalLocation && this.state.physicalLocation.status === 'flagged');
                     if (this.state.hasFlaggedPhotos) {
                         this.ui.showToast('⚠️ Some photos were flagged — valuation will proceed with a warning on the report', 'warning');
                     }
@@ -3778,6 +3871,14 @@
                             this.ui.renderReportPhotos(this.state.photos);
                             const warnEl = this.ui.elements.photoWarningSection;
                             if (warnEl) warnEl.style.display = this.state.hasFlaggedPhotos ? 'block' : 'none';
+                            const locationReport = this.ui.elements.physicalLocationReport;
+                            if (locationReport) {
+                                const loc = this.state.physicalLocation;
+                                locationReport.style.display = 'block';
+                                locationReport.textContent = loc
+                                    ? `Physical device location captured (not independently spoof-proof): ${loc.latitude.toFixed(6)}, ${loc.longitude.toFixed(6)}; reported accuracy ±${Math.round(loc.accuracy)} m; captured ${loc.capturedAt}; status: ${loc.status === 'flagged' ? 'FLAGGED — MANUAL REVIEW' : 'UNVERIFIED — DEVICE GPS ONLY'}.`
+                                    : 'Physical coordinates: NOT CAPTURED. The selected county is a valuation input only and is not represented as the vehicle’s physical inspection location.';
+                            }
                             this.ui.showToast('✅ Valuation complete!', 'success');
 
                             // One payment, one report: the session is already
