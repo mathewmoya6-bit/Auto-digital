@@ -40,10 +40,12 @@ class RunningCostService:
             "cng": 2.00
         }
 
+        # Owner-approved annual insurance assumptions; these are not insurer quotations.
         self._default_insurance_rates = {
-            "comprehensive": 0.04,
-            "third_party": 0.015
+            "comprehensive": 0.06,
+            "third_party": 0.0
         }
+        self._default_insurance_fixed_amounts = {"third_party": 7500.0}
 
         self._default_depreciation_rates = {
             0: 0.20, 1: 0.18, 2: 0.15, 3: 0.12,
@@ -75,6 +77,7 @@ class RunningCostService:
                 "fuel_prices": {},
                 "maintenance_rates": {},
                 "insurance_rates": {},
+                "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
                 "depreciation_rates": {},
                 "tyre_lifespan_km": self._default_tyre_lifespan_km,
                 "tyre_cost_per_set": self._default_tyre_cost_per_set,
@@ -149,8 +152,11 @@ class RunningCostService:
                             continue
                         if ends and ends < today:
                             continue
+                        fixed_amount = float(item.get("fixed_amount") or 0)
                         if ins_type and rate > 0:
                             config["insurance_rates"][ins_type] = rate
+                        if ins_type and fixed_amount > 0:
+                            config.setdefault("insurance_fixed_amounts", {})[ins_type] = fixed_amount
             except Exception as e:
                 logger.warning(f"Could not load insurance rates from DB; using labelled estimate defaults: {e}")
 
@@ -247,6 +253,8 @@ class RunningCostService:
             for ins_type, rate in self._default_insurance_rates.items():
                 if ins_type not in config["insurance_rates"]:
                     config["insurance_rates"][ins_type] = rate
+            for ins_type, amount in self._default_insurance_fixed_amounts.items():
+                config.setdefault("insurance_fixed_amounts", {}).setdefault(ins_type, amount)
 
             if not config["depreciation_rates"]:
                 config["depreciation_rates"] = self._default_depreciation_rates
@@ -286,6 +294,7 @@ class RunningCostService:
             "fuel_prices": self._default_fuel_prices.copy(),
             "maintenance_rates": self._default_maintenance_rates.copy(),
             "insurance_rates": self._default_insurance_rates.copy(),
+            "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
             "depreciation_rates": self._default_depreciation_rates.copy(),
             "tyre_lifespan_km": self._default_tyre_lifespan_km,
             "tyre_cost_per_set": self._default_tyre_cost_per_set,
@@ -633,12 +642,15 @@ class RunningCostService:
         logger.info(f"📊 Tyre cost per km: {tyre_cost_per_km}")
 
         # Insurance cost (using insurance_value instead of purchase_price)
-        insurance_type = getattr(request, 'insurance_type', 'comprehensive')
-        category_insurance = float((category_rate or {}).get("insurance_pct") or 0)
-        insurance_rate = category_insurance if category_insurance > 0 else config["insurance_rates"].get(
-            insurance_type, config["insurance_rates"].get("comprehensive", 0.04)
-        )
-        annual_insurance = insured_value * insurance_rate
+        insurance_type = str(getattr(request, "insurance_type", "comprehensive") or "comprehensive").strip().lower()
+        if insurance_type in ("third_party", "third-party", "third party"):
+            insurance_type = "third_party"
+            annual_insurance = float(config.get("insurance_fixed_amounts", {}).get("third_party", 7500.0))
+            insurance_rate = 0.0
+        else:
+            insurance_type = "comprehensive"
+            annual_insurance = insured_value * 0.06
+            insurance_rate = 0.06
         insurance_per_km = annual_insurance / max(request.annual_mileage, 1)
         insurance_cost_trip = insurance_per_km * request.distance
         logger.info(f"📊 Insurance rate: {insurance_rate}, annual: {annual_insurance}, per km: {insurance_per_km}")
@@ -755,7 +767,8 @@ class RunningCostService:
             include_tyres,
             include_maintenance,
             include_depreciation,
-            insured_value
+            insured_value,
+            insurance_type
         )
 
         # ─── Build response ──────────────────────────────────────────
@@ -994,7 +1007,8 @@ class RunningCostService:
                                   include_tyres: bool,
                                   include_maintenance: bool,
                                   include_depreciation: bool,
-                                  insured_value: float) -> List[Dict[str, Any]]:
+                                  insured_value: float,
+                                  insurance_type: str = "comprehensive") -> List[Dict[str, Any]]:
         """Calculate 5-year cost projection"""
         data = []
         current_value = purchase_price
@@ -1012,8 +1026,8 @@ class RunningCostService:
             service_cost = maintenance_rate * annual_mileage * (1 + (age * 0.03)) * driving_factor
             tyre_cost = tyre_cost_per_km * annual_mileage
             
-            # Use insured_value for insurance projection
-            insurance_cost = insured_value * insurance_rate * (1 - min(age * 0.02, 0.4))
+            # Apply the approved annual insurance assumption in every projection year.
+            insurance_cost = 7500.0 if insurance_type == "third_party" else insured_value * 0.06
             
             if not include_insurance:
                 insurance_cost = 0
