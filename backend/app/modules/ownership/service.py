@@ -17,7 +17,7 @@ The service does NOT:
 - perform demo/fallback calculations
 
 The PostgreSQL function
-    public.calculate_vehicle_running_cost_v2(jsonb)
+    public.calculate_vehicle_ownership(jsonb)
 
 remains the calculation source of truth.
 """
