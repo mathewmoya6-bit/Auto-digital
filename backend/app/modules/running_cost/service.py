@@ -18,12 +18,15 @@ class RunningCostService:
 
         # ─── DEFAULT FALLBACK VALUES (only used if DB is unreachable) ───
         self._default_fuel_prices = {
-            "petrol": 193.00,
-            "diesel": 180.00,
-            "electric": 20.00,
-            "hybrid": 193.00,
-            "gas": 150.00,
-            "lpg": 150.00,
+            # Last-known Nairobi reference values. Live calculations load the
+            # current regional prices from fuel_prices; these are offline fallbacks only.
+            "petrol": 223.96,
+            "diesel": 224.76,
+            "kerosene": 195.24,
+            "electric": 27.65,
+            "hybrid": 223.96,
+            "gas": 90.00,
+            "lpg": 90.00,
             "cng": 140.00
         }
 
@@ -79,16 +82,21 @@ class RunningCostService:
 
             # ─── Load fuel prices ──────────────────────────────────
             try:
-                fuel_result = self.supabase.table("fuel_prices")\
-                    .select("fuel_type, price_per_unit")\
-                    .eq("active", True)\
+                fuel_result = (
+                    self.supabase.table("fuel_prices")
+                    .select("fuel_type, price, region, effective_from, price_date, source, updated_at")
+                    .eq("is_active", True)
+                    .eq("region", "Nairobi")
+                    .order("effective_from", desc=True)
+                    .order("updated_at", desc=True)
                     .execute()
+                )
 
                 if fuel_result.data:
                     for item in fuel_result.data:
-                        fuel_type = item.get("fuel_type", "").strip().lower()
-                        price = item.get("price_per_unit", 0)
-                        if fuel_type and price > 0:
+                        fuel_type = str(item.get("fuel_type") or "").strip().lower()
+                        price = float(item.get("price") or 0)
+                        if fuel_type and price > 0 and fuel_type not in config["fuel_prices"]:
                             config["fuel_prices"][fuel_type] = price
             except Exception as e:
                 logger.warning(f"Could not load fuel prices from DB: {e}")
