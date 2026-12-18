@@ -9,6 +9,24 @@ from app.modules.running_cost.schemas import RunningCostRequest
 logger = logging.getLogger(__name__)
 
 
+# Generic preventive-maintenance baseline for planning only. Always defer to
+# the vehicle manufacturer's service booklet where its interval differs.
+STANDARD_MAINTENANCE_SCHEDULE = [
+    {"item": "Engine oil and oil filter", "interval_km": 10000, "interval_months": 12, "notes": "Use the OEM oil grade/specification; shorten interval for severe use."},
+    {"item": "Tyre rotation, pressure and condition", "interval_km": 10000, "interval_months": 6, "notes": "Inspect alignment, balance and uneven wear as needed."},
+    {"item": "Brake pads, discs, hoses and fluid condition", "interval_km": 10000, "interval_months": 12, "notes": "Replace parts only when inspection or wear limits require."},
+    {"item": "Engine air filter", "interval_km": 20000, "interval_months": 24, "notes": "Inspect more often in dusty operating conditions."},
+    {"item": "Cabin air filter", "interval_km": 15000, "interval_months": 12, "notes": "Inspect more often in dusty conditions."},
+    {"item": "Fuel filter (where serviceable)", "interval_km": 30000, "interval_months": 24, "notes": "Diesel and market-specific intervals vary; follow OEM specification."},
+    {"item": "Spark plugs (petrol, type-dependent)", "interval_km": 60000, "interval_months": 48, "notes": "Iridium/platinum and conventional plugs have different intervals."},
+    {"item": "Brake fluid", "interval_km": 40000, "interval_months": 24, "notes": "Replace at the earlier time or distance interval where specified."},
+    {"item": "Coolant", "interval_km": 100000, "interval_months": 60, "notes": "Coolant chemistry and first-change interval are OEM-specific."},
+    {"item": "Transmission, differential and transfer-case fluids", "interval_km": 60000, "interval_months": 48, "notes": "Applicable components and intervals depend on drivetrain and transmission."},
+    {"item": "Timing belt (if fitted)", "interval_km": 100000, "interval_months": 60, "notes": "Critical engine-specific interval; verify exact OEM limit. Not applicable to timing chains unless specified."},
+    {"item": "Battery, belts, hoses, suspension and steering inspection", "interval_km": 20000, "interval_months": 12, "notes": "Inspect condition and replace only as required."},
+]
+
+
 class RunningCostService:
     """Service for running cost calculations"""
 
@@ -887,6 +905,8 @@ class RunningCostService:
                 "calculated_at": datetime.utcnow().isoformat(),
                 "finance": finance_data,
                 "data_sources": config.get("data_sources", {}),
+                "maintenance_schedule": STANDARD_MAINTENANCE_SCHEDULE,
+                "maintenance_schedule_note": "Generic preventive-maintenance planning baseline; the manufacturer service booklet takes precedence. Maintenance cost remains an estimate based on configured KES/km assumptions until local make/model parts and labour prices are verified.",
                 "assumptions": {
                     "vehicle_cost_category": (category_rate or {}).get("category", category_key),
                     "maintenance_and_repairs_per_km": round(maintenance_rate, 2),
