@@ -517,13 +517,29 @@ class RunningCostService:
         config = await self._load_config_from_db()
 
         # ─── Fuel type normalization ────────────────────────────────
-        fuel_type = (variant.get("fuel_type_name") or "petrol").strip().lower()
+        fuel_type = (getattr(request, "fuel_type", None) or variant.get("fuel_type_name") or "petrol").strip().lower()
         fuel_type_map = {
             "petrol": "petrol", "gasoline": "petrol", "diesel": "diesel",
             "electric": "electric", "ev": "electric", "hybrid": "hybrid",
             "lpg": "lpg", "cng": "cng", "gas": "gas"
         }
         fuel_type = fuel_type_map.get(fuel_type, fuel_type)
+
+        # Match the category assumptions maintained by the Admin dashboard.
+        body_type = str(variant.get("body_type_name") or "").strip().lower()
+        if fuel_type == "electric":
+            category_key = "electric vehicle"
+        elif any(token in body_type for token in ("pickup", "pick-up", "truck", "lorry")):
+            category_key = "pickup / truck"
+        elif any(token in body_type for token in ("suv", "crossover", "4x4")):
+            category_key = "suv / crossover"
+        else:
+            category_key = "sedan / small car"
+        category_rate = next(
+            (item for item in config.get("vehicle_category_rates", [])
+             if str(item.get("category") or "").strip().lower() == category_key),
+            None
+        )
 
         if fuel_type not in config["fuel_prices"]:
             fuel_type = "petrol"
@@ -544,7 +560,8 @@ class RunningCostService:
         logger.info(f"📊 Insurance value: {insured_value}")
 
         # ─── FUEL CONSUMPTION from variant ──────────────────────────
-        fuel_efficiency = variant.get("fuel_consumption_combined")
+        category_consumption = float((category_rate or {}).get("fuel_l_per_100km") or 0)
+        fuel_efficiency = (100.0 / category_consumption) if category_consumption > 0 else variant.get("fuel_consumption_combined")
         if fuel_efficiency and fuel_efficiency > 0:
             fuel_efficiency = float(fuel_efficiency)
             logger.info(f"📊 Fuel consumption from DB: {fuel_efficiency} km/L")
@@ -589,7 +606,8 @@ class RunningCostService:
         logger.info(f"📊 Fuel cost per km: {fuel_cost_per_km}, trip: {fuel_cost_trip}")
 
         # Maintenance cost
-        maintenance_rate = config["maintenance_rates"].get(fuel_type, 2.50)
+        category_maintenance = float((category_rate or {}).get("maintenance_per_km") or 0)
+        maintenance_rate = category_maintenance if category_maintenance > 0 else config["maintenance_rates"].get(fuel_type, 2.50)
         age_factor = 1 + (vehicle_age * 0.05)
         maintenance_cost_per_km = maintenance_rate * age_factor * driving_factor
         maintenance_cost_trip = maintenance_cost_per_km * request.distance
@@ -602,7 +620,8 @@ class RunningCostService:
 
         # Insurance cost (using insurance_value instead of purchase_price)
         insurance_type = getattr(request, 'insurance_type', 'comprehensive')
-        insurance_rate = config["insurance_rates"].get(
+        category_insurance = float((category_rate or {}).get("insurance_pct") or 0)
+        insurance_rate = category_insurance if category_insurance > 0 else config["insurance_rates"].get(
             insurance_type, config["insurance_rates"].get("comprehensive", 0.04)
         )
         annual_insurance = insured_value * insurance_rate
@@ -785,6 +804,7 @@ class RunningCostService:
                 "costs": {
                     "fuel": round(fuel_cost_trip, 2),
                     "service": round(maintenance_cost_trip, 2),
+                    "maintenance_and_repairs": round(maintenance_cost_trip, 2),
                     "tyres": round(tyre_cost_trip, 2),
                     "insurance": round(insurance_cost_trip, 2),
                     "depreciation": round(depreciation_cost_trip, 2)
@@ -839,6 +859,14 @@ class RunningCostService:
                 },
                 "calculated_at": datetime.utcnow().isoformat(),
                 "finance": finance_data,
+                "data_sources": config.get("data_sources", {}),
+                "assumptions": {
+                    "vehicle_cost_category": (category_rate or {}).get("category", category_key),
+                    "maintenance_and_repairs_per_km": round(maintenance_rate, 2),
+                    "tyre_cost_per_set": round(float(config["tyre_cost_per_set"]), 2),
+                    "tyre_lifespan_km": round(float(config["tyre_lifespan_km"]), 0),
+                    "insurance_rate": round(float(insurance_rate), 4)
+                },
                 "options": {
                     "include_insurance": include_insurance,
                     "include_tyres": include_tyres,
