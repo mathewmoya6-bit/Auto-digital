@@ -2069,9 +2069,27 @@
                     <div class="env-item"><div class="env-value">${fuelConsumption ? fuelConsumption.toFixed(1) : '—'}</div><div class="env-label">km/L</div></div>
                 `;
 
-                // Recommendations
+                // Recommendations and transparent assumption warnings
                 const recList = el.recList;
                 const recs = [];
+                const sources = result.data_sources || {};
+                const estimatedComponents = Object.entries(sources)
+                    .filter(([, source]) => String(source).toLowerCase().includes('fallback'))
+                    .map(([key]) => ({
+                        fuel: 'fuel price',
+                        maintenance_and_repairs: 'maintenance and repairs',
+                        tyres: 'tyres',
+                        insurance: 'insurance',
+                        depreciation: 'depreciation'
+                    }[key] || key));
+                if (estimatedComponents.length) {
+                    recs.push({
+                        icon: '⚠️',
+                        text: 'Estimated assumptions are being used for: ' + estimatedComponents.join(', ') +
+                            '. Ask an administrator to configure verified Kenyan rates before using this figure for reimbursement.',
+                        type: 'warning'
+                    });
+                }
 
                 if (!hasCRSP) {
                     recs.push({ icon: '⚠️', text: 'No CRSP record found — using estimated purchase price and depreciation values.', type: 'warning' });
@@ -2084,7 +2102,7 @@
 
                 recList.innerHTML = recs.map(rec => `
                     <div class="rec-item ${rec.type}">
-                        <span class="icon">${rec.icon}</span><span class="rec-text">${rec.text}</span>
+                        <span class="icon">${rec.icon}</span><span class="rec-text">${escapeHTML(rec.text)}</span>
                         <span class="rec-tag">${rec.type === 'success' ? '✅' : rec.type === 'warning' ? '⚠️' : 'ℹ️'}</span>
                     </div>
                 `).join('');
