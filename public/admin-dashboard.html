@@ -1530,7 +1530,7 @@
             window.fetchFuelPrices = async function() {
                 try {
                     const result = await querySupabase(
-                        'fuel_prices', '*', { is_active: true },
+                        'fuel_prices', '*', { is_active: true, region: 'Nairobi' },
                         { column: 'effective_from', ascending: false }
                     );
                     if (!result.success) throw new Error(result.error);
@@ -1543,7 +1543,8 @@
                             date: row.effective_from || row.price_date || row.updated_at || row.created_at,
                             currency: row.currency || 'KES',
                             region: row.region || 'Nairobi',
-                            source: row.source || 'database'
+                            source: row.source || 'database',
+                            effectiveTo: row.effective_to || null
                         };
                     }
                     if (Object.keys(prices).length) {
@@ -1563,10 +1564,11 @@
 
             function renderFallbackFuelPrices() {
                 const fallback = {
-                    petrol: { price: 226.96, date: '2026-10-15', currency: 'KES', region: 'Nairobi', source: 'EPRA' },
-                    diesel: { price: 227.76, date: '2026-10-15', currency: 'KES', region: 'Nairobi', source: 'EPRA' },
-                    electric: { price: 30.00, date: new Date().toISOString().split('T')[0], currency: 'KES', region: 'Nairobi', source: 'fallback estimate' },
-                    lpg: { price: 120.00, date: new Date().toISOString().split('T')[0], currency: 'KES', region: 'Nairobi', source: 'fallback estimate' }
+                    petrol: { price: 223.96, date: '2026-12-15', currency: 'KES', region: 'Nairobi', source: 'EPRA official · valid 15 Dec 2026–14 Jan 2027', effectiveTo: '2027-01-14' },
+                    diesel: { price: 224.76, date: '2026-12-15', currency: 'KES', region: 'Nairobi', source: 'EPRA official · valid 15 Dec 2026–14 Jan 2027', effectiveTo: '2027-01-14' },
+                    kerosene: { price: 195.24, date: '2026-12-15', currency: 'KES', region: 'Nairobi', source: 'EPRA official · valid 15 Dec 2026–14 Jan 2027', effectiveTo: '2027-01-14' },
+                    electric: { price: 27.65, date: '2026-10-16', currency: 'KES', region: 'Nairobi', source: 'Admin reference · not EPRA pump price' },
+                    lpg: { price: 90.00, date: '2026-10-16', currency: 'KES', region: 'Nairobi', source: 'Autogas market reference · not EPRA-regulated' }
                 };
                 renderFuelPrices(fallback);
                 document.getElementById('fuelStatus').textContent = '● Fallback';
@@ -1577,8 +1579,9 @@
                 const fuelTypes = [
                     { key: 'petrol', label: '⛽ Petrol', icon: '⛽' },
                     { key: 'diesel', label: '⛽ Diesel', icon: '⛽' },
+                    { key: 'kerosene', label: '🛢️ Kerosene', icon: '🛢️' },
                     { key: 'electric', label: '⚡ Electric', icon: '⚡' },
-                    { key: 'lpg', label: '🔥 LPG', icon: '🔥' }
+                    { key: 'lpg', label: '🔥 LPG / Autogas', icon: '🔥' }
                 ];
                 fuelGrid.innerHTML = fuelTypes.map(f => {
                     const data = fuels[f.key] || { price: 0, date: '—' };
@@ -1598,6 +1601,7 @@
                                 <span id="fuel${keyCap}">${price.toFixed(2)}</span>
                             </div>
                             <div class="fuel-date">Updated: <span id="fuel${keyCap}Date">${date}</span></div>
+                            <div class="fuel-date">Source: ${data.source || 'Database'}${data.effectiveTo ? ' · Valid through ' + data.effectiveTo : ''}</div>
                             <div class="fuel-edit">
                                 <input type="number" id="edit${keyCap}" step="0.5" placeholder="Price" value="${price}" />
                                 <button class="update-btn" onclick="window.updateFuel('${f.key}')">Update</button>
