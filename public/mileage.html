@@ -1232,50 +1232,42 @@
             // ─── VEHICLE DATA LOADING ──────────────────────────────────
             async function loadMakes() {
                 try {
-                    setStatus('info', 'Loading makes...');
-                    const data = await queryCRSPView(
-                        'make',
-                        null,
-                        { column: 'make', ascending: true }
-                    );
-
-                    const unique = {};
-                    data.forEach(item => {
-                        if (item.make && !unique[item.make]) {
-                            unique[item.make] = { id: item.make, name: item.make };
-                        }
+                    setStatus('info', 'Loading Kenya vehicle catalogue...');
+                    const response = await fetch(`${CONFIG.API_BASE}/vehicles/catalogue/makes`, {
+                        headers: { 'Accept': 'application/json' },
+                        signal: AbortSignal.timeout(15000)
                     });
-
-                    const result = Object.values(unique);
-                    console.log(`✅ Loaded ${result.length} makes`);
-                    return result;
+                    if (!response.ok) throw new Error(`Catalogue API HTTP ${response.status}`);
+                    const rows = await response.json();
+                    const makes = Array.isArray(rows) ? rows : [];
+                    console.log(`Loaded ${makes.length} catalogue makes`);
+                    return makes;
                 } catch (error) {
-                    console.error('Error loading makes:', error);
-                    setStatus('error', `Failed to load makes${error.message ? ': ' + error.message : ''}`);
+                    console.error('Error loading catalogue makes:', error);
+                    setStatus('error', `Failed to load vehicle catalogue: ${error.message}`);
                     return [];
                 }
             }
 
             async function loadModels(makeName) {
                 try {
-                    setStatus('info', 'Loading models...');
-                    const data = await queryCRSPView(
-                        'model',
-                        { column: 'make', value: makeName },
-                        { column: 'model', ascending: true }
-                    );
-
-                    const unique = {};
-                    data.forEach(item => {
-                        if (item.model && !unique[item.model]) {
-                            unique[item.model] = { id: item.model, name: item.model };
-                        }
+                    setStatus('info', 'Loading vehicle models...');
+                    const make = (window.__autoDCatalogueMakes || []).find(x => x.name === makeName);
+                    if (!make) throw new Error('Selected make is not in the vehicle catalogue');
+                    const response = await fetch(`${CONFIG.API_BASE}/vehicles/catalogue/models/${encodeURIComponent(make.id)}`, {
+                        headers: { 'Accept': 'application/json' },
+                        signal: AbortSignal.timeout(15000)
                     });
-
-                    return Object.values(unique);
+                    if (!response.ok) throw new Error(`Catalogue API HTTP ${response.status}`);
+                    const rows = await response.json();
+                    return (Array.isArray(rows) ? rows : []).map(row => ({
+                        id: row.id,
+                        name: row.name,
+                        crsp_supported: row.crsp_supported === true
+                    }));
                 } catch (error) {
-                    console.error('Error loading models:', error);
-                    setStatus('error', `Failed to load models${error.message ? ': ' + error.message : ''}`);
+                    console.error('Error loading catalogue models:', error);
+                    setStatus('error', `Failed to load models: ${error.message}`);
                     return [];
                 }
             }
@@ -1530,6 +1522,7 @@
                 el.crspInfo.classList.remove('show');
 
                 const makes = await loadMakes();
+                window.__autoDCatalogueMakes = makes;
                 if (!makes || makes.length === 0) {
                     select.innerHTML = '<option value="">No makes available</option>';
                     setStatus('warning', 'No makes found in database');
@@ -1563,6 +1556,7 @@
 
                 if (!makeName) return;
                 const models = await loadModels(makeName);
+                window.__autoDCatalogueModels = models;
                 if (!models || models.length === 0) {
                     select.innerHTML = '<option value="">No models available</option>';
                     return;
@@ -1570,7 +1564,8 @@
                 models.forEach(model => {
                     const opt = document.createElement('option');
                     opt.value = model.name;
-                    opt.textContent = model.name;
+                    opt.textContent = model.crsp_supported ? model.name : `${model.name} — Catalogue only (no verified CRSP pricing)`;
+                    opt.dataset.crspSupported = model.crsp_supported ? 'true' : 'false';
                     select.appendChild(opt);
                 });
                 select.disabled = false;
@@ -1592,6 +1587,12 @@
 
                 if (!modelName) return;
                 const makeName = el.makeSelect.value;
+                const selectedModel = (window.__autoDCatalogueModels || []).find(x => x.name === modelName);
+                if (selectedModel && !selectedModel.crsp_supported) {
+                    select.innerHTML = '<option value="">CRSP pricing unavailable</option>';
+                    setStatus('warning', 'This model is in the expanded catalogue, but has no verified CRSP record. Mileage calculation is unavailable until authoritative pricing/variant data is added.');
+                    return;
+                }
                 const generations = await loadGenerations(modelName, makeName);
                 if (!generations || generations.length === 0) {
                     select.innerHTML = '<option value="">No generations available</option>';
