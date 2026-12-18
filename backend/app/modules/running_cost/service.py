@@ -169,6 +169,12 @@ class RunningCostService:
             except Exception as e:
                 logger.warning(f"Could not load tyre config from DB: {e}")
 
+            # Hybrid vehicles use petrol; LPG vehicles share the LPG market rate.
+            if config["fuel_prices"].get("petrol"):
+                config["fuel_prices"]["hybrid"] = config["fuel_prices"]["petrol"]
+            if config["fuel_prices"].get("lpg"):
+                config["fuel_prices"]["gas"] = config["fuel_prices"]["lpg"]
+
             # ─── Fill missing values with defaults ──────────────────
             for fuel_type, price in self._default_fuel_prices.items():
                 if fuel_type not in config["fuel_prices"]:
@@ -469,10 +475,10 @@ class RunningCostService:
             logger.info(f"📊 Fuel consumption calculated: {fuel_efficiency} km/L")
 
         # ─── Fuel price from DB ──────────────────────────────────────
-        fuel_price = request.fuel_price or config["fuel_prices"].get(fuel_type, 193.00)
+        fuel_price = request.fuel_price or config["fuel_prices"].get(fuel_type, 223.96)
         if fuel_price <= 0:
-            fuel_price = 193.00
-        logger.info(f"📊 Fuel price: {fuel_price} KES/L")
+            fuel_price = config["fuel_prices"].get(fuel_type, 223.96)
+        logger.info(f"📊 Fuel / energy price: {fuel_price} KES per unit")
 
         # ─── Driving factors ────────────────────────────────────────
         driving_style = getattr(request, 'driving_style', 'normal')
