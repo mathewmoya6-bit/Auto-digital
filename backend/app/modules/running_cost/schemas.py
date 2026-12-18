@@ -44,7 +44,7 @@ class RunningCostRequest(BaseModel):
     # and getattr(request, 'down_payment', ...) — the old names
     # (fuel_price_per_liter, down_payment_percent) were never actually
     # read by the service. ---
-    fuel_price: Optional[float] = Field(None, ge=0, description="Fuel price per liter (KES)")
+    fuel_price: Optional[float] = Field(None, ge=0, description="Fuel or energy price per unit (KES)")
     down_payment: float = Field(0.2, ge=0, le=1, description="Down payment as a fraction of price")
 
     fuel_type: Optional[str] = Field(None, description="Fuel type override")
@@ -102,8 +102,8 @@ class FuelCostBreakdown(BaseModel):
     monthly_cost: float = Field(..., description="Monthly fuel cost")
     weekly_cost: float = Field(..., description="Weekly fuel cost")
     cost_per_km: float = Field(..., description="Cost per kilometer")
-    fuel_efficiency: float = Field(..., description="Fuel efficiency in KM/L")
-    fuel_price: float = Field(..., description="Fuel price per liter")
+    fuel_efficiency: float = Field(..., description="Fuel efficiency in KM/L or KM/kWh")
+    fuel_price: float = Field(..., description="Fuel or energy price per unit (KES)")
     liters_per_year: float = Field(..., description="Liters consumed per year")
 
 
@@ -263,7 +263,7 @@ class LegacyRunningCostResponse(BaseModel):
     financing_cost: Optional[float] = Field(None, description="Annual financing cost")
     currency: str = Field("KES", description="Currency code")
     annual_mileage: int = Field(..., description="Annual mileage used")
-    fuel_efficiency: float = Field(..., description="Fuel efficiency in KM/L")
+    fuel_efficiency: float = Field(..., description="Fuel efficiency in KM/L or KM/kWh")
     fuel_price: float = Field(..., description="Fuel price per liter")
     insurance_rate: float = Field(..., description="Insurance premium rate")
     service_interval: int = Field(..., description="Service interval in KM")
