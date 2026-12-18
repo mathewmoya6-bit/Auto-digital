@@ -505,8 +505,9 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="fuelPriceInput">Current Fuel Price (KES/L)</label>
-                    <input type="number" id="fuelPriceInput" min="0" max="500" step="0.5" value="200" />
+                    <label for="fuelPriceInput">Current Fuel / Energy Price (KES per unit)</label>
+                    <input type="number" id="fuelPriceInput" min="0" max="500" step="0.5" value="223.96" />
+                    <div class="helper-text" id="fuelPriceSource">Loading current Nairobi fuel rate…</div>
                     <div class="error-text" id="fuelPriceError">Enter a fuel price between 0 and 500 KES</div>
                 </div>
 
@@ -735,6 +736,7 @@
             let isAuthenticated = false;
             let currentUser = null;
             let isFinanced = false;
+            let fuelPriceManuallyEdited = false;
             let currentVariantData = null;
             let crspReferenceData = null;
             let currentBasePrice = null;
@@ -756,6 +758,7 @@
                 distanceInput: document.getElementById('distanceInput'),
                 annualKmInput: document.getElementById('annualKmInput'),
                 fuelPriceInput: document.getElementById('fuelPriceInput'),
+                fuelPriceSource: document.getElementById('fuelPriceSource'),
                 drivingStyle: document.getElementById('drivingStyle'),
                 tripType: document.getElementById('tripType'),
                 usageType: document.getElementById('usageType'),
@@ -1015,6 +1018,54 @@
                 } catch (error) {
                     console.warn('⚠️ Supabase init failed:', error.message);
                     return null;
+                }
+            }
+
+            async function loadCurrentFuelPrice(fuelType = 'petrol') {
+                if (fuelPriceManuallyEdited) return;
+
+                const normalized = String(fuelType || 'petrol').toLowerCase();
+                const dbFuelType = normalized.includes('hybrid') ? 'petrol'
+                    : normalized.includes('diesel') ? 'diesel'
+                    : normalized.includes('electric') || normalized === 'ev' ? 'electric'
+                    : normalized.includes('kerosene') ? 'kerosene'
+                    : normalized.includes('lpg') || normalized.includes('gas') ? 'lpg'
+                    : normalized.includes('cng') ? 'cng'
+                    : 'petrol';
+                const fallbackPrices = {
+                    petrol: 223.96, diesel: 224.76, kerosene: 195.24,
+                    electric: 27.65, lpg: 90.00, cng: 140.00
+                };
+                const fallback = fallbackPrices[dbFuelType] || 223.96;
+
+                try {
+                    if (!supabaseClient) throw new Error('Supabase is not connected');
+                    const { data, error } = await supabaseClient
+                        .from('fuel_prices')
+                        .select('fuel_type,price,region,effective_from,effective_to,source')
+                        .eq('is_active', true)
+                        .eq('region', 'Nairobi')
+                        .ilike('fuel_type', dbFuelType)
+                        .order('effective_from', { ascending: false })
+                        .limit(1)
+                        .maybeSingle();
+                    if (error) throw error;
+
+                    const price = Number(data?.price || fallback);
+                    el.fuelPriceInput.value = price.toFixed(2);
+                    if (el.fuelPriceSource) {
+                        const source = String(data?.source || '').toLowerCase().includes('epra')
+                            ? 'EPRA maximum retail price'
+                            : 'Admin / market reference';
+                        const period = data?.effective_to ? ' · valid through ' + data.effective_to : '';
+                        el.fuelPriceSource.textContent = source + ' · ' + (data?.region || 'Nairobi') + period;
+                    }
+                } catch (error) {
+                    el.fuelPriceInput.value = fallback.toFixed(2);
+                    if (el.fuelPriceSource) {
+                        el.fuelPriceSource.textContent = 'Last-known fallback · Nairobi · live price unavailable';
+                    }
+                    console.warn('Could not load current fuel price:', error.message);
                 }
             }
 
@@ -2064,7 +2115,7 @@
 
                 const distance = num(el.distanceInput.value);
                 const annualKm = num(el.annualKmInput.value) || 20000;
-                const fuelPrice = num(el.fuelPriceInput.value) || 200;
+                const fuelPrice = num(el.fuelPriceInput.value) || 223.96;
 
                 if (distance <= 0) {
                     showToast('Please enter a valid distance greater than 0', 'error');
@@ -2237,12 +2288,20 @@
                     if (variant) {
                         currentVariantData = variant;
                         await refreshCRSPReference(crspId, variant);
+                        await loadCurrentFuelPrice(variant.fuel_type_name || crspReferenceData?.fuel || 'petrol');
                         if (!currentBasePrice && isUnlocked) {
                             el.calculateBtn.disabled = false;
                             setStatus('warning', 'No CRSP record found — calculations will use estimates');
                         }
                     } else {
                         showToast('Failed to load vehicle details', 'error');
+                    }
+                });
+
+                el.fuelPriceInput.addEventListener('input', function() {
+                    fuelPriceManuallyEdited = true;
+                    if (el.fuelPriceSource) {
+                        el.fuelPriceSource.textContent = 'Custom price override · calculator will use your entered value';
                     }
                 });
 
@@ -2307,6 +2366,7 @@
                         setStatus('error', 'Connection failed — please refresh');
                         return;
                     }
+                    await loadCurrentFuelPrice('petrol');
                     el.loadingStatus.textContent = 'Checking session...';
                     await checkAuth();
                     el.loadingStatus.textContent = 'Checking payment status...';
