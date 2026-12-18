@@ -574,12 +574,20 @@
                         <div class="hint">Average tyre lifespan in kilometers (30,000 - 60,000 km)</div>
                     </div>
                     <div class="setting-group">
-                        <label>Maintenance Cost Rate (KES / km)</label>
+                        <label>Installed Tyre Set Cost (KES)</label>
+                        <div class="setting-value">
+                            <input type="number" id="tyreCostPerSet" step="1000" min="0" />
+                            <button class="update-btn" onclick="window.updateSetting('tyreCostPerSet')">Update</button>
+                        </div>
+                        <div class="hint">Full set of tyres including fitting and balancing; use current supplier quotes.</div>
+                    </div>
+                    <div class="setting-group">
+                        <label>Maintenance &amp; Repairs Rate (KES / km)</label>
                         <div class="setting-value">
                             <input type="number" id="maintenanceRate" step="0.1" />
                             <button class="update-btn" onclick="window.updateSetting('maintenance')">Update</button>
                         </div>
-                        <div class="hint">Baseline routine maintenance cost per kilometre driven</div>
+                        <div class="hint">Baseline routine maintenance and repair cost per kilometre driven</div>
                     </div>
                     <div class="setting-group">
                         <label>Service Interval (km)</label>
@@ -2023,6 +2031,7 @@
                         document.getElementById('insuranceRate').value = settings.insurance_rate ?? 0.045;
                         document.getElementById('annualMileage').value = settings.annual_mileage ?? 20000;
                         document.getElementById('tyreLifespan').value = settings.tyre_lifespan ?? 45000;
+                        document.getElementById('tyreCostPerSet').value = settings.tyre_cost_per_set ?? 48000;
                         document.getElementById('maintenanceRate').value = settings.maintenance_rate ?? 3.5;
                         document.getElementById('serviceInterval').value = settings.service_interval ?? 5000;
                     }
@@ -2032,6 +2041,7 @@
                     document.getElementById('insuranceRate').value = 0.045;
                     document.getElementById('annualMileage').value = 20000;
                     document.getElementById('tyreLifespan').value = 45000;
+                    document.getElementById('tyreCostPerSet').value = 48000;
                     document.getElementById('maintenanceRate').value = 3.5;
                     document.getElementById('serviceInterval').value = 5000;
                 }
@@ -2039,7 +2049,7 @@
 
             window.updateSetting = async function(setting) {
                 const idMap = { depreciation: 'depreciationRate', insurance: 'insuranceRate', mileage: 'annualMileage',
-                    tyre: 'tyreLifespan', maintenance: 'maintenanceRate', serviceInterval: 'serviceInterval' };
+                    tyre: 'tyreLifespan', tyreCostPerSet: 'tyreCostPerSet', maintenance: 'maintenanceRate', serviceInterval: 'serviceInterval' };
                 const input = document.getElementById(idMap[setting]);
                 const value = parseFloat(input.value);
                 if (isNaN(value) || value < 0) {
@@ -2050,7 +2060,7 @@
                 btn.textContent = '⏳...';
                 btn.disabled = true;
                 const keyMap = { depreciation: 'depreciation_rate', insurance: 'insurance_rate', mileage: 'annual_mileage',
-                    tyre: 'tyre_lifespan', maintenance: 'maintenance_rate', serviceInterval: 'service_interval' };
+                    tyre: 'tyre_lifespan', tyreCostPerSet: 'tyre_cost_per_set', maintenance: 'maintenance_rate', serviceInterval: 'service_interval' };
                 try {
                     const currentResult = await getEngineSettings();
                     if (!currentResult.success) throw new Error(currentResult.error);
@@ -2059,7 +2069,7 @@
                     const result = await updateEngineSettings(settings);
                     if (!result.success) throw new Error(result.error);
                     const names = { depreciation: 'Depreciation Rate', insurance: 'Insurance Rate',
-                        mileage: 'Annual Mileage', tyre: 'Tyre Lifespan', maintenance: 'Maintenance Cost Rate',
+                        mileage: 'Annual Mileage', tyre: 'Tyre Lifespan', tyreCostPerSet: 'Installed Tyre Set Cost', maintenance: 'Maintenance & Repairs Rate',
                         serviceInterval: 'Service Interval' };
                     await addAdminLog(`⚙️ ${names[setting]} updated to ${value}`, 'admin');
                     showToast(`✅ ${names[setting]} updated!`, 'success');
@@ -2112,7 +2122,7 @@
                             <input type="number" step="0.1" value="${r.fuel_l_per_100km ?? 0}" oninput="window.updateRunningCostField(${idx}, 'fuel_l_per_100km', this.value)" />
                         </div>
                         <div>
-                            <label class="rrl">Maint. KES/km</label>
+                            <label class="rrl">Maint. &amp; Repairs KES/km</label>
                             <input type="number" step="0.1" value="${r.maintenance_per_km ?? 0}" oninput="window.updateRunningCostField(${idx}, 'maintenance_per_km', this.value)" />
                         </div>
                         <div>
