@@ -6,6 +6,7 @@
 # ================================================================
 
 import logging
+import json
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -34,9 +35,9 @@ class AutochekScraper(BaseScraper):
         # FIXED: Call super with required parameters
         super().__init__(
             source_name="autochek",
-            base_url="https://www.autochek.co.ke"
+            base_url="https://autochek.africa"
         )
-        self.search_url = f"{self.base_url}/cars"
+        self.search_url = f"{self.base_url}/ke/cars-for-sale"
 
     # ============================================================
     # MAIN SCRAPE METHODS
@@ -83,7 +84,7 @@ class AutochekScraper(BaseScraper):
                         continue
                     
                     # Parse listing URLs from page
-                    listing_urls = self._extract_listing_urls(soup)
+                    listing_urls = self._extract_listing_urls(soup)[:limit_per_page]
                     
                     if not listing_urls:
                         logger.warning(f"No listings found on Autochek page {page_num}")
@@ -146,11 +147,12 @@ class AutochekScraper(BaseScraper):
         listing_urls = []
         
         selectors = [
+            "a[href*='/ke/cars-for-sale/']",
+            "a[href*='/cars-for-sale/']",
             "a.listing-link",
             "a.vehicle-link",
             "a.car-link",
             "a.product-link",
-            "a[href*='/cars/']",
             ".vehicle-card a",
             ".listing-card a",
             ".car-card a",
@@ -170,8 +172,21 @@ class AutochekScraper(BaseScraper):
                     else:
                         url = href
                     
-                    # Only include car listing URLs
-                    if "/cars/" in url and url not in listing_urls:
+                    # Autochek's current Kenya catalogue uses
+                    # /ke/cars-for-sale/{make}/{model}/{listing-id}.
+                    parsed = urlparse(url)
+                    path_parts = [part for part in parsed.path.strip("/").split("/") if part]
+                    is_autochek_host = parsed.netloc.lower() in {
+                        "autochek.africa",
+                        "www.autochek.africa",
+                    }
+                    is_vehicle_detail = (
+                        is_autochek_host
+                        and len(path_parts) >= 5
+                        and path_parts[0].lower() == "ke"
+                        and path_parts[1].lower() == "cars-for-sale"
+                    )
+                    if is_vehicle_detail and url not in listing_urls:
                         listing_urls.append(url)
                         
             except Exception as e:
@@ -233,11 +248,52 @@ class AutochekScraper(BaseScraper):
             return None
 
     # ============================================================
+    # STRUCTURED PRODUCT DATA
+    # ============================================================
+
+    @staticmethod
+    def _extract_product_schema(soup: BeautifulSoup) -> Dict[str, Any]:
+        """Return the Product object from Autochek's JSON-LD, when present."""
+        for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
+            raw = script.string or script.get_text()
+            if not raw:
+                continue
+            try:
+                payload = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+
+            candidates = payload if isinstance(payload, list) else [payload]
+            for candidate in candidates:
+                if not isinstance(candidate, dict):
+                    continue
+                graph = candidate.get("@graph")
+                if isinstance(graph, list):
+                    candidates.extend(item for item in graph if isinstance(item, dict))
+                item_type = candidate.get("@type", [])
+                if isinstance(item_type, str):
+                    item_type = [item_type]
+                if "Product" in item_type or (
+                    candidate.get("offers") and candidate.get("name")
+                ):
+                    return candidate
+        return {}
+
+    # ============================================================
     # PRICE
     # ============================================================
 
     def _extract_price(self, soup: BeautifulSoup) -> Optional[int]:
-        """Extract vehicle price."""
+        """Extract the listed sale price, preferring structured Product data."""
+        product = self._extract_product_schema(soup)
+        offers = product.get("offers") or {}
+        if isinstance(offers, list):
+            offers = offers[0] if offers else {}
+        if isinstance(offers, dict) and offers.get("price") is not None:
+            price = self.parse_price(str(offers.get("price")))
+            if price:
+                return int(price)
+
         selectors = [
             ".price",
             ".vehicle-price",
@@ -269,6 +325,12 @@ class AutochekScraper(BaseScraper):
 
     def _extract_description(self, soup: BeautifulSoup) -> str:
         """Extract listing description."""
+        schema_description = self.clean_text(
+            str(self._extract_product_schema(soup).get("description") or "")
+        )
+        if len(schema_description) > 20:
+            return schema_description
+
         selectors = [
             ".description",
             ".vehicle-description",
@@ -303,7 +365,15 @@ class AutochekScraper(BaseScraper):
     def _extract_images(self, soup: BeautifulSoup) -> List[str]:
         """Extract image URLs."""
         images = []
-        
+        schema_images = self._extract_product_schema(soup).get("image") or []
+        if isinstance(schema_images, str):
+            schema_images = [schema_images]
+        for image_url in schema_images:
+            if isinstance(image_url, str):
+                absolute = urljoin(self.base_url, image_url)
+                if absolute not in images:
+                    images.append(absolute)
+
         selectors = [
             "img",
             ".gallery img",
@@ -387,6 +457,10 @@ class AutochekScraper(BaseScraper):
             except Exception:
                 continue
         
+        product_name = self._extract_product_schema(soup).get("name")
+        if product_name:
+            return self.clean_text(str(product_name))
+
         meta = soup.find("meta", property="og:title")
         if meta:
             # FIXED: use clean_text directly
