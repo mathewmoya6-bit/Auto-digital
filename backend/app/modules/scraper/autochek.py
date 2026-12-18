@@ -657,4 +657,36 @@ class AutochekScraper(BaseScraper):
             except Exception:
                 continue
         
+        # Autochek's current product pages expose core vehicle facts in
+        # JSON-LD Product.description rather than the older CSS spec cards.
+        product_description = str(
+            self._extract_product_schema(soup).get("description") or ""
+        )
+        if product_description:
+            description_lower = product_description.lower()
+
+            if details["year"] is None:
+                year_match = re.search(r"\\b(19|20)\\d{2}\\b", product_description)
+                if year_match:
+                    details["year"] = int(year_match.group())
+
+            if details["mileage"] is None:
+                mileage_match = re.search(r"([\\d,]+)\\s*km\\b", product_description, re.IGNORECASE)
+                if mileage_match:
+                    details["mileage"] = self.parse_mileage(mileage_match.group(0))
+
+            if details["fuel_type"] is None:
+                for fuel_name in ("petrol", "diesel", "hybrid", "electric"):
+                    if re.search(rf"\\b{fuel_name}\\b", description_lower):
+                        details["fuel_type"] = fuel_name.title()
+                        break
+
+            if details["transmission"] is None:
+                if re.search(r"\\bautomatic\\b|\\bauto transmission\\b", description_lower):
+                    details["transmission"] = "Automatic"
+                elif re.search(r"\\bmanual\\b", description_lower):
+                    details["transmission"] = "Manual"
+                elif re.search(r"\\bcvt\\b", description_lower):
+                    details["transmission"] = "CVT"
+
         return details
