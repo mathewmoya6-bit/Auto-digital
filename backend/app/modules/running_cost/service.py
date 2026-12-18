@@ -82,6 +82,7 @@ class RunningCostService:
                 "engine_settings": {},
                 "data_sources": {
                     "fuel": "fallback estimate",
+                    "fuel_efficiency": "fallback estimate",
                     "maintenance_and_repairs": "fallback estimate",
                     "tyres": "fallback estimate",
                     "insurance": "fallback estimate",
@@ -292,6 +293,7 @@ class RunningCostService:
             "engine_settings": {},
             "data_sources": {
                 "fuel": "fallback estimate",
+                "fuel_efficiency": "fallback estimate",
                 "maintenance_and_repairs": "fallback estimate",
                 "tyres": "fallback estimate",
                 "insurance": "fallback estimate",
@@ -544,7 +546,7 @@ class RunningCostService:
         )
         if category_rate:
             if float(category_rate.get("fuel_l_per_100km") or 0) > 0:
-                config["data_sources"]["fuel"] = "Admin vehicle-category fuel-consumption assumption"
+                config["data_sources"]["fuel_efficiency"] = "Admin vehicle-category fuel-consumption assumption"
             if float(category_rate.get("maintenance_per_km") or 0) > 0:
                 config["data_sources"]["maintenance_and_repairs"] = "Admin vehicle-category maintenance & repairs assumption"
             if float(category_rate.get("insurance_pct") or 0) > 0:
@@ -573,6 +575,8 @@ class RunningCostService:
         fuel_efficiency = (100.0 / category_consumption) if category_consumption > 0 else variant.get("fuel_consumption_combined")
         if fuel_efficiency and fuel_efficiency > 0:
             fuel_efficiency = float(fuel_efficiency)
+            if config["data_sources"]["fuel_efficiency"] == "fallback estimate":
+                config["data_sources"]["fuel_efficiency"] = "Vehicle specification database"
             logger.info(f"📊 Fuel consumption from DB: {fuel_efficiency} km/L")
         else:
             # Fallback calculation if NULL
@@ -581,6 +585,7 @@ class RunningCostService:
             )
             if fuel_efficiency <= 0:
                 fuel_efficiency = 10.0
+            config["data_sources"]["fuel_efficiency"] = "Estimated from engine size, age and driving cycle"
             logger.info(f"📊 Fuel consumption calculated: {fuel_efficiency} km/L")
 
         # ─── Fuel price from DB ──────────────────────────────────────
