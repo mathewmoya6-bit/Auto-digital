@@ -2,7 +2,7 @@
 # ================================================================
 # Auto-D Kenya - Autochek Vehicle Scraper
 # ================================================================
-# TYPE: MODULE - Autochek.co.ke listing scraper
+# TYPE: MODULE - Autochek Africa listing scraper
 # ================================================================
 
 import logging
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 class AutochekScraper(BaseScraper):
     """
-    Autochek.co.ke vehicle listing scraper.
+    Autochek Africa vehicle listing scraper.
     
     Extracts:
     - Vehicle listings from search results
@@ -49,89 +49,77 @@ class AutochekScraper(BaseScraper):
         limit_per_page: int = 20,
     ) -> Dict[str, Any]:
         """
-        Scrape Autochek vehicle listings.
-        
-        Args:
-            pages: Number of pages to scrape
-            limit_per_page: Listings per page
-            
-        Returns:
-            Dict[str, Any]: Scraped listings and metadata
+        Scrape the publicly rendered Kenya catalogue.
+
+        The current Autochek page exposes client-side pagination buttons but
+        no stable public page query parameter. Re-requesting ?page=2 returns
+        the same listings, so process one unique server-rendered page rather
+        than saving duplicates or issuing repeated requests.
         """
         try:
-            logger.info(f"Starting Autochek scrape: {pages} pages, {limit_per_page} per page")
-            
-            all_listings = []
-            total_listings = 0
-            failed_pages = 0
-            
-            for page_num in range(1, pages + 1):
+            logger.info(
+                "Starting Autochek scrape: requested pages=%s, limit=%s",
+                pages,
+                limit_per_page,
+            )
+            soup = await self.fetch_soup(self.search_url)
+            if soup is None:
+                raise RuntimeError("Autochek Kenya catalogue returned no HTML")
+
+            listing_urls = self._extract_listing_urls(soup)[
+                : max(1, min(limit_per_page, 200))
+            ]
+            if not listing_urls:
+                raise RuntimeError(
+                    "No Autochek vehicle detail URLs found on the public Kenya catalogue"
+                )
+
+            listings = []
+            failed_listings = 0
+            for listing_url in listing_urls:
                 try:
-                    logger.info(f"Scraping Autochek page {page_num}/{pages}")
-                    
-                    # Build URL with pagination
-                    if page_num == 1:
-                        url = self.search_url
+                    listing = await self._parse_listing(listing_url)
+                    if listing:
+                        listings.append(listing)
                     else:
-                        url = f"{self.search_url}?page={page_num}"
-                    
-                    # Fetch page - FIXED: use fetch_soup directly
-                    soup = await self.fetch_soup(url)
-                    
-                    if soup is None:
-                        logger.warning(f"Failed to fetch Autochek page {page_num}")
-                        failed_pages += 1
-                        continue
-                    
-                    # Parse listing URLs from page
-                    listing_urls = self._extract_listing_urls(soup)[:limit_per_page]
-                    
-                    if not listing_urls:
-                        logger.warning(f"No listings found on Autochek page {page_num}")
-                        failed_pages += 1
-                        continue
-                    
-                    logger.info(f"Found {len(listing_urls)} listing URLs on page {page_num}")
-                    
-                    # Process each listing
-                    for listing_url in listing_urls:
-                        try:
-                            listing = await self._parse_listing(listing_url)
-                            if listing:
-                                all_listings.append(listing)
-                                total_listings += 1
-                        except Exception as e:
-                            logger.debug(f"Failed to parse listing {listing_url}: {e}")
-                            continue
-                    
-                    # Respect rate limits
-                    await self._rate_limit()
-                    
-                except Exception as e:
-                    logger.error(f"Error scraping Autochek page {page_num}: {e}")
-                    failed_pages += 1
-                    continue
-            
-            logger.info(f"Autochek scrape complete: {total_listings} listings from {pages - failed_pages} pages")
-            
+                        failed_listings += 1
+                except Exception as exc:
+                    failed_listings += 1
+                    logger.warning(
+                        "Failed to parse Autochek listing %s: %s",
+                        listing_url,
+                        exc,
+                    )
+
+            await self._rate_limit()
+
+            logger.info(
+                "Autochek scrape complete: %s listings saved, %s detail pages failed",
+                len(listings),
+                failed_listings,
+            )
             return {
-                "listings": all_listings,
-                "total_listings": total_listings,
-                "pages_scraped": pages - failed_pages,
-                "pages_failed": failed_pages,
+                "listings": listings,
+                "total_listings": len(listings),
+                "pages_scraped": 1,
+                "pages_failed": 0,
+                "listings_failed": failed_listings,
                 "source": "autochek",
                 "scraped_at": datetime.now(timezone.utc).isoformat(),
+                "pagination_note": (
+                    "One unique public HTML page processed; Autochek pagination is client-side."
+                ),
             }
-            
-        except Exception as e:
-            logger.exception(f"Autochek scrape failed: {e}")
+
+        except Exception as exc:
+            logger.exception("Autochek scrape failed: %s", exc)
             return {
                 "listings": [],
                 "total_listings": 0,
                 "pages_scraped": 0,
-                "pages_failed": pages,
+                "pages_failed": 1,
                 "source": "autochek",
-                "error": str(e),
+                "error": str(exc),
             }
 
     def _extract_listing_urls(self, soup: BeautifulSoup) -> List[str]:
