@@ -87,7 +87,7 @@ class OwnershipRepository:
 
         try:
             result = self.supabase.rpc(
-                "calculate_vehicle_running_cost_v2",
+                "calculate_vehicle_ownership",
                 {
                     "p_payload": payload,
                 },
@@ -97,20 +97,20 @@ class OwnershipRepository:
 
             if data is None:
                 raise RuntimeError(
-                    "calculate_vehicle_running_cost_v2 returned no data"
+                    "calculate_vehicle_ownership returned no data"
                 )
 
             if isinstance(data, list):
                 if not data:
                     raise RuntimeError(
-                        "calculate_vehicle_running_cost_v2 returned an empty result"
+                        "calculate_vehicle_ownership returned an empty result"
                     )
 
                 data = data[0]
 
             if not isinstance(data, dict):
                 raise RuntimeError(
-                    "calculate_vehicle_running_cost_v2 returned "
+                    "calculate_vehicle_ownership returned "
                     f"unexpected type: {type(data).__name__}"
                 )
 
