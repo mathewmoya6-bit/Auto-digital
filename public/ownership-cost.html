@@ -762,8 +762,14 @@
           .limit(1)
           .maybeSingle();
         if (error) throw error;
+        if (!data) {
+          dom.fuelPriceInput.value = fallback.toFixed(2);
+          document.getElementById('fuelPriceHelper').textContent =
+            'Fallback reference · no live ' + dbFuelType.toUpperCase() + ' rate for Nairobi';
+          return;
+        }
 
-        const price = Number(data?.price || fallback);
+        const price = Number(data.price || fallback);
         dom.fuelPriceInput.value = price.toFixed(2);
         const source = String(data?.source || '').toLowerCase().includes('epra')
           ? 'EPRA maximum retail price'
@@ -878,6 +884,18 @@
       dom.calculateBtn.disabled = !trim || !isUnlocked;
       if (!trim) { selectedTrim = null; dom.crspInfo.classList.remove('show'); return; }
       selectedTrim = trim;
+      const trimFuel = String(trim.fuel || 'petrol').toLowerCase();
+      const selectedFuel = trimFuel.includes('diesel') ? 'diesel'
+        : trimFuel.includes('electric') || trimFuel === 'ev' ? 'electric'
+        : trimFuel.includes('hybrid') ? 'hybrid'
+        : 'petrol';
+      formState.fuelType = selectedFuel;
+      dom.fuelTypeGroup.querySelectorAll('.fuel-type-btn').forEach(btn => {
+        const active = btn.dataset.fuel === selectedFuel;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      loadCurrentFuelPrice(selectedFuel);
       dom.crspInfo.classList.add('show');
       dom.crspMatchedLine.textContent = `${trim.make||''} ${trim.model||''}`.trim() || '—';
       dom.crspMatchedLine.className = 'value crsp-found';
@@ -956,6 +974,8 @@
         interest_rate: num(dom.interestRateRange.value),
         annual_mileage: num(dom.mileageRange.value) || 20000,
         fuel_price: num(dom.fuelPriceInput.value) || 223.96,
+        fuel_type: formState.fuelType,
+        region: 'Nairobi',
         insurance_rate: num(dom.insuranceRange.value) || 3,
         maintenance_cost_per_km: num(dom.maintenanceRange.value) || 1.5,
         tyre_cost_per_km: num(dom.tyreRange.value) || 0.8,
