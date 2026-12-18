@@ -160,44 +160,34 @@ class OwnershipEngine:
         """
 
         payload: Dict[str, Any] = {
-            "crsp_id": int(request.vehicle_crsp_id),
-
-            "distance": float(request.distance),
-
-            "annual_mileage": float(
-                request.annual_mileage
-            ),
-
-            "trip_type": (
-                request.trip_type.lower().strip()
-            ),
-
-            "driving_style": (
-                request.driving_style.lower().strip()
-            ),
-
-            "include_insurance": bool(
-                request.include_insurance
-            ),
-
-            "include_maintenance": bool(
-                request.include_maintenance
-            ),
-
-            "include_tyres": bool(
-                request.include_tyres
-            ),
-
-            "include_depreciation": bool(
-                request.include_depreciation
-            ),
+            # This payload contract is shared with the browser TCO calculator.
+            "vehicle_crsp_id": int(request.vehicle_crsp_id),
+            "purchase_price": float(request.purchase_price or 0),
+            "down_payment": float(request.down_payment),
+            "loan_term_years": int(request.loan_term_years),
+            "interest_rate": float(request.interest_rate),
+            "annual_mileage": float(request.annual_mileage),
+            "fuel_price": float(request.fuel_price or 0),
+            "fuel_type": (request.fuel_type or "").strip().lower(),
+            "region": request.region.strip() or "Nairobi",
+            "insurance_rate": float(request.insurance_rate),
+            "maintenance_cost_per_km": float(request.maintenance_cost_per_km),
+            "tyre_cost_per_km": float(request.tyre_cost_per_km),
+            "include_depreciation": bool(request.include_depreciation),
+            "include_insurance": bool(request.include_insurance),
+            "include_maintenance": bool(request.include_maintenance),
+            "include_tyres": bool(request.include_tyres),
+            "include_inflation": bool(request.include_inflation),
+            "inflation_rate": float(request.inflation_rate),
+            "years": int(request.years),
+            "vehicle_type": request.vehicle_type.strip().lower(),
+            "purchase_type": request.purchase_type.strip().lower(),
         }
 
-        # Do not send null fuel_price unnecessarily.
-        if request.fuel_price is not None:
-            payload["fuel_price"] = float(
-                request.fuel_price
-            )
+        # These two inputs remain part of the shared SQL contract.
+        payload["distance"] = float(request.distance)
+        payload["trip_type"] = request.trip_type.lower().strip()
+        payload["driving_style"] = request.driving_style.lower().strip()
 
         return payload
 
@@ -252,6 +242,15 @@ class OwnershipEngine:
 
             "five_year_total",
             "total_5yr_cost",
+            "monthly_payment",
+            "total_interest",
+            "total_depreciation",
+            "crsp_base_price",
+            "fuel_consumption_l_per_100km",
+            "total_fuel",
+            "total_maintenance",
+            "total_tyres",
+            "total_insurance",
 
             "category_id",
             "vehicle_age",
