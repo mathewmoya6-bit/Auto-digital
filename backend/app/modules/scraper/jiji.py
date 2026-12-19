@@ -28,11 +28,13 @@ class JijiScraper(BaseScraper):
     
     # Listing URL patterns (regex for validation)
     LISTING_PATTERNS = [
-        r"/cars/[A-Za-z0-9\-_]+$",
-        r"/vehicle/[A-Za-z0-9\-_]+$",
-        r"/ad/[A-Za-z0-9\-_]+$",
-        r"/listing/[A-Za-z0-9\-_]+$",
-        r"/automotive/[A-Za-z0-9\-_]+$",
+        r"/cars/[A-Za-z0-9\-_]+(?:\.html)?/?$",
+        r"/vehicle/[A-Za-z0-9\-_]+(?:\.html)?/?$",
+        r"/ad/[A-Za-z0-9\-_]+(?:\.html)?/?$",
+        r"/listing/[A-Za-z0-9\-_]+(?:\.html)?/?$",
+        r"/automotive/[A-Za-z0-9\-_]+(?:\.html)?/?$",
+        r"/[A-Za-z0-9][A-Za-z0-9\-_]{12,}\.html$",
+        r"/[A-Za-z0-9][A-Za-z0-9\-_]*-[0-9]{5,}(?:\.html)?/?$",
     ]
     
     # Exclude patterns (non-listing URLs)
@@ -64,6 +66,8 @@ class JijiScraper(BaseScraper):
         'a[href*="/vehicle/"]',
         'a[href*="/ad/"]',
         'a[href*="/listing/"]',
+        'a[href$=".html"]',
+        'a[href*="-for-sale-"]',
         '.b-list-advert a',
         '.advert-list a',
         '.listing a',
