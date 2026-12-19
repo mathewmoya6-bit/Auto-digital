@@ -95,7 +95,7 @@ async def run_scraper(
     - jiji
     - cheki
     - autochek
-    - beepbeep
+    - usedcars
 
     Validation is handled by the worker.
     """
