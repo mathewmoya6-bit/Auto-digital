@@ -29,14 +29,13 @@ class ChekiScraper(BaseScraper):
             base_url="https://cheki.co.ke"
         )
 
-        self.search_url = "https://cheki.co.ke/cars"
+        self.search_url = "https://cheki.co.ke/vehicles"
         
         # Alternative URLs if the main one doesn't work
         self.fallback_urls = [
-            "https://cheki.co.ke/used-cars",
-            "https://cheki.co.ke/vehicles",
-            "https://cheki.co.ke/listings",
-            "https://cheki.co.ke/cars-for-sale"
+            "https://cheki.co.ke/index.php/vehicles",
+            "https://cheki.co.ke/cars",
+            "https://cheki.co.ke/index.php/cars?vehicle_type=cars",
         ]
 
     # ============================================================
@@ -187,15 +186,15 @@ class ChekiScraper(BaseScraper):
         """
         Try different pagination formats.
         """
-        # Common pagination formats for Cheki
+        # Cheki's current inventory route uses /vehicles?page=N.
+        # Fetch the canonical first page directly; avoid stale pagination aliases.
+        if page <= 1:
+            return await self._fetch_page(base_url)
+
         pagination_formats = [
             f"{base_url}?page={page}",
             f"{base_url}?p={page}",
-            f"{base_url}?page_number={page}",
-            f"{base_url}?offset={page * 20}",
             f"{base_url}/page/{page}",
-            f"{base_url}/{page}",
-            f"{base_url}?start={page * 20}",
         ]
 
         for url in pagination_formats:
