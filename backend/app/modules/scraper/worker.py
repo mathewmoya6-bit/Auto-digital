@@ -12,7 +12,7 @@ from app.modules.scraper.vehicle_lookup import VehicleLookup
 from app.modules.scraper.jiji import JijiScraper
 from app.modules.scraper.cheki import ChekiScraper
 from app.modules.scraper.autochek import AutochekScraper
-from app.modules.scraper.beepbeep import BeepBeepScraper
+from app.modules.scraper.usedcars import UsedCarsScraper
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ class ScraperWorker:
             "jiji": JijiScraper,
             "cheki": ChekiScraper,
             "autochek": AutochekScraper,
-            "beepbeep": BeepBeepScraper,
+            "usedcars": UsedCarsScraper,
         }
 
         # Cache source IDs and enabled state from market_sources.
