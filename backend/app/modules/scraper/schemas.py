@@ -21,7 +21,7 @@ class ScraperSource(str, Enum):
     JIJI = "jiji"
     CHEKI = "cheki"
     AUTOCHEK = "autochek"
-    BEEPBEEP = "beepbeep"
+    USEDCARS = "usedcars"
 
 
 class JobStatus(str, Enum):
@@ -286,7 +286,7 @@ class ScraperResult(BaseModel):
     source: str = Field(
         ...,
         description="Scraper source name",
-        examples=["jiji", "cheki", "autochek", "beepbeep"]
+        examples=["jiji", "cheki", "autochek", "usedcars"]
     )
     status: str = Field(
         ...,
@@ -579,7 +579,7 @@ class ScraperStatusResponse(BaseModel):
                 "running_jobs": ["jiji", "cheki"],
                 "last_job_id": 12344,
                 "last_success": "2026-01-15T10:00:00Z",
-                "sources": ["jiji", "cheki", "autochek", "beepbeep"],
+                "sources": ["jiji", "cheki", "autochek", "usedcars"],
                 "jobs_total": 150,
                 "jobs_pending": 5,
                 "jobs_running": 2,
@@ -663,14 +663,14 @@ class ScraperSourceResponse(BaseModel):
         str_strip_whitespace=True,
         json_schema_extra={
             "example": {
-                "sources": ["jiji", "cheki", "autochek", "beepbeep"],
+                "sources": ["jiji", "cheki", "autochek", "usedcars"],
                 "total_sources": 4,
                 "active_sources": 4,
                 "status": {
                     "jiji": "ready",
                     "cheki": "ready",
                     "autochek": "ready",
-                    "beepbeep": "degraded"
+                    "usedcars": "ready"
                 }
             }
         }
