@@ -94,6 +94,7 @@ class RunningCostService:
             config = {
                 "fuel_prices": {},
                 "maintenance_rates": {},
+                "fuel_consumption_defaults": [],
                 "insurance_rates": {},
                 "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
                 "depreciation_rates": {},
@@ -133,22 +134,39 @@ class RunningCostService:
             except Exception as e:
                 logger.warning(f"Could not load fuel prices from DB: {e}")
 
-            # ─── Load maintenance rates ────────────────────────────
+            # ─── Load vehicle/fuel-specific consumption defaults ───
+            # These are maintained in the real production table. Values are
+            # litres per 100 km (not km/litre); the calculation converts them.
             try:
-                maint_result = self.supabase.table("maintenance_rates")\
-                    .select("fuel_type, rate_per_km")\
-                    .eq("active", True)\
+                consumption_result = (
+                    self.supabase.table("fuel_consumption_defaults")
+                    .select("vehicle_type, fuel_type, min_engine_cc, max_engine_cc, consumption_l_per_100km, source")
+                    .eq("is_active", True)
                     .execute()
-
-                if maint_result.data:
-                    config["data_sources"]["maintenance_and_repairs"] = "Admin-configured fuel-type maintenance rates"
-                    for item in maint_result.data:
-                        fuel_type = item.get("fuel_type", "").strip().lower()
-                        rate = item.get("rate_per_km", 0)
-                        if fuel_type and rate > 0:
-                            config["maintenance_rates"][fuel_type] = rate
+                )
+                config["fuel_consumption_defaults"] = consumption_result.data or []
             except Exception as e:
-                logger.warning(f"Could not load maintenance rates from DB: {e}")
+                logger.warning(f"Could not load fuel-consumption defaults: {e}")
+
+            # ─── Load maintenance assumptions from the deployed schema ─
+            # mileage_rates and maintenance_defaults are the admin rate tables.
+            # Keep fallback rates until these tables contain approved records.
+            try:
+                mileage_result = (
+                    self.supabase.table("mileage_rates")
+                    .select("rate_per_km, effective_from, effective_to")
+                    .lte("effective_from", datetime.utcnow().date().isoformat())
+                    .execute()
+                )
+                active_rates = [
+                    row for row in (mileage_result.data or [])
+                    if not row.get("effective_to") or row["effective_to"] >= datetime.utcnow().date().isoformat()
+                ]
+                if active_rates:
+                    config["data_sources"]["maintenance_and_repairs"] = "Admin mileage-rate table"
+                    config["maintenance_rates"]["default"] = float(active_rates[0].get("rate_per_km") or 0)
+            except Exception as e:
+                logger.warning(f"Could not load mileage rates: {e}")
 
             # ─── Load insurance rates (production schema) ────────────
             # insurance_rates stores base_rate, not rate/active. Rows are
@@ -584,9 +602,12 @@ class RunningCostService:
             logger.warning(f"Unknown fuel type, using default: {fuel_type}")
 
         # ─── Vehicle details from variant ────────────────────────────
-        engine_size = variant.get("engine_size_cc", 1800) / 1000
-        if engine_size <= 0:
-            engine_size = 1.8
+        raw_engine_cc = variant.get("engine_size_cc")
+        try:
+            engine_size_cc = float(raw_engine_cc) if raw_engine_cc is not None else 0.0
+        except (TypeError, ValueError):
+            engine_size_cc = 0.0
+        engine_size = engine_size_cc / 1000 if engine_size_cc > 0 else 1.8
 
         vehicle_year = request.year or variant.get("generation_start_year", 2020)
         vehicle_age = max(0, current_year - vehicle_year)
@@ -599,7 +620,43 @@ class RunningCostService:
 
         # ─── FUEL CONSUMPTION from variant ──────────────────────────
         category_consumption = float((category_rate or {}).get("fuel_l_per_100km") or 0)
-        fuel_efficiency = (100.0 / category_consumption) if category_consumption > 0 else variant.get("fuel_consumption_combined")
+
+        # Prefer a matching active vehicle-type/fuel/engine-band default from
+        # fuel_consumption_defaults before using the generic engine-size model.
+        body_upper = body_type.upper()
+        if any(token in body_upper for token in ("PICKUP", "PICK-UP")):
+            consumption_vehicle_type = "PICKUP"
+        elif any(token in body_upper for token in ("TRUCK", "LORRY", "VAN", "BUS")):
+            consumption_vehicle_type = "COMMERCIAL"
+        elif any(token in body_upper for token in ("SUV", "CROSSOVER", "4X4")):
+            consumption_vehicle_type = "SUV"
+        elif "HATCH" in body_upper:
+            consumption_vehicle_type = "HATCHBACK"
+        else:
+            consumption_vehicle_type = "SEDAN"
+
+        consumption_match = None
+        if engine_size_cc > 0:
+            candidates = [
+                row for row in config.get("fuel_consumption_defaults", [])
+                if str(row.get("fuel_type") or "").strip().lower() == fuel_type
+                and float(row.get("min_engine_cc") or 0) <= engine_size_cc
+                and float(row.get("max_engine_cc") or 999999) >= engine_size_cc
+                and float(row.get("consumption_l_per_100km") or 0) > 0
+            ]
+            consumption_match = next(
+                (row for row in candidates if str(row.get("vehicle_type") or "").upper() == consumption_vehicle_type),
+                next((row for row in candidates if str(row.get("vehicle_type") or "").upper() in ("COMMERCIAL", "SEDAN")), None)
+            )
+
+        default_consumption = float((consumption_match or {}).get("consumption_l_per_100km") or 0)
+        if category_consumption > 0:
+            fuel_efficiency = 100.0 / category_consumption
+        elif default_consumption > 0:
+            fuel_efficiency = 100.0 / default_consumption
+            config["data_sources"]["fuel_efficiency"] = str((consumption_match or {}).get("source") or "Auto-D vehicle/fuel/engine-size defaults")
+        else:
+            fuel_efficiency = variant.get("fuel_consumption_combined")
         if fuel_efficiency and fuel_efficiency > 0:
             fuel_efficiency = float(fuel_efficiency)
             if config["data_sources"]["fuel_efficiency"] == "fallback estimate":
