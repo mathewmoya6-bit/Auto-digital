@@ -703,6 +703,11 @@ class ServiceSessionRequest(BaseModel):
     service: str
 
 
+class CompleteCalculationRequest(BaseModel):
+    service: str
+    calculation: dict
+
+
 @router.get("/payments/unlock-status")
 async def payment_unlock_status(
     service: str,
@@ -754,3 +759,50 @@ async def consume_payment_session(
         raise HTTPException(status_code=409, detail="Paid session was already consumed")
 
     return {"consumed": True, "status": "expired", "service": request.service}
+
+ 
+@router.post("/payments/complete-calculation")
+async def complete_paid_calculation(
+    request: CompleteCalculationRequest,
+    current_user: dict = Depends(get_current_user),
+    mpesa_service: MpesaService = Depends(get_mpesa_service),
+):
+    """Atomically save exactly one mileage report and consume its paid session."""
+    if request.service != "mileage":
+        raise HTTPException(status_code=400, detail="Unsupported paid calculation service")
+
+    calculation = dict(request.calculation or {})
+    if not calculation.get("engine_capacity_id"):
+        raise HTTPException(status_code=422, detail="A selected vehicle engine is required")
+    calculation.pop("user_id", None)
+
+    try:
+        result = mpesa_service.supabase.rpc(
+            "complete_paid_mileage_calculation",
+            {
+                "p_user_id": current_user["id"],
+                "p_service_code": request.service,
+                "p_calculation": calculation,
+            },
+        ).execute()
+        data = result.data
+        if isinstance(data, list) and data:
+            data = data[0]
+        if not isinstance(data, dict) or data.get("consumed") is not True or not data.get("calculation_id"):
+            raise HTTPException(status_code=409, detail="The paid session could not be finalized. Do not pay again; contact support.")
+        return {
+            "consumed": True,
+            "saved": True,
+            "calculation_id": data["calculation_id"],
+            "service": request.service,
+            "message": "One report saved and the paid calculation session used.",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        message = str(exc).lower()
+        if "no active paid session" in message or "already been used" in message:
+            raise HTTPException(status_code=409, detail="This payment has already been used for one calculation.")
+        logger.exception("Unable to atomically save and consume paid mileage session")
+        raise HTTPException(status_code=500, detail="Could not finalize the report. Contact support before paying again.")
+
