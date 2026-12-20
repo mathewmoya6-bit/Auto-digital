@@ -433,7 +433,7 @@ async def get_user_services_list(
     try:
         # Reconcile delayed callbacks before the dashboard displays paid
         # services. These checks are idempotent and do not initiate payments.
-        for service_code in ("ownership", "mileage"):
+        for service_code in ("ownership", "mileage", "valuation"):
             try:
                 await mpesa_service.reconcile_service_access(
                     user_id=current_user["id"],
