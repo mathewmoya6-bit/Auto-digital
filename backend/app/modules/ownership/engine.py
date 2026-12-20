@@ -161,7 +161,7 @@ class OwnershipEngine:
 
         payload: Dict[str, Any] = {
             # This payload contract is shared with the browser TCO calculator.
-            "vehicle_crsp_id": int(request.vehicle_crsp_id),
+            "vehicle_crsp_id": int(request.vehicle_crsp_id),\n            "manufacture_year": request.manufacture_year,
             "purchase_price": float(request.purchase_price or 0),
             "down_payment": float(request.down_payment),
             "loan_term_years": int(request.loan_term_years),
