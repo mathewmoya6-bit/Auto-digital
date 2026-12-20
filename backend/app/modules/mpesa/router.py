@@ -760,6 +760,24 @@ async def consume_payment_session(
     return {"consumed": True, "status": "expired", "service": request.service}
 
  
+@router.get("/payments/mileage-report/latest")
+async def get_latest_mileage_report(
+    current_user: dict = Depends(get_current_user),
+    mpesa_service: MpesaService = Depends(get_mpesa_service),
+):
+    """Return the latest saved mileage report for this account, including after logout/login."""
+    result = (
+        mpesa_service.supabase.table("running_cost_calculations")
+        .select("id,user_id,engine_capacity_id,annual_mileage,fuel_price_per_liter,crsp_kes,total_cost_per_km,annual_cost,monthly_cost,recommended_rate_per_km,calculated_at,report_data")
+        .eq("user_id", current_user["id"])
+        .order("calculated_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return {"report": rows[0] if rows else None}
+
+
 @router.post("/payments/complete-calculation")
 async def complete_paid_calculation(
     request: CompleteCalculationRequest,
@@ -774,6 +792,9 @@ async def complete_paid_calculation(
     if not calculation.get("engine_capacity_id"):
         raise HTTPException(status_code=422, detail="A selected vehicle engine is required")
     calculation.pop("user_id", None)
+    report_data = calculation.get("report_data")
+    if not isinstance(report_data, dict) or not isinstance(report_data.get("result"), dict) or not isinstance(report_data.get("variant"), dict):
+        raise HTTPException(status_code=422, detail="The complete report details are required before consuming this payment.")
 
     try:
         result = mpesa_service.supabase.rpc(
