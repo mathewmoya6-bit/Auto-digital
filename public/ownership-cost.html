@@ -367,7 +367,6 @@
       SUPABASE_URL: 'https://xgkdbithhlvoqjnqvfmj.supabase.co',
       SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhna2RiaXRoaGx2b3FqbnF2Zm1qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2NTE4NzQsImV4cCI6MjA5ODIyNzg3NH0.-4P2aQAlDl_4oW0C18gh7cEBzoIKeiLUmMnITz-Nt9Y',
       VIEW_NAME: 'vehicle_crsp_lookup',
-      RPC_FUNCTION: 'calculate_vehicle_ownership',
       QUERY_TIMEOUT_MS: 15000,
       CRSP_PAGE_SIZE: 1000,
       INFLATION_RATE_PCT: 2.0,
@@ -378,7 +377,6 @@
       // the RPC call above (see M-Pesa unlock flow used on dashboard.html).
       SERVICE_KEY: 'ownership',
       UNLOCK_STATUS_PATH: '/payments/unlock-status',
-      CONSUME_SESSION_PATH: '/payments/consume-session',
       DEBUG: false
     };
 
@@ -551,25 +549,6 @@
         showLockOverlay('Payment Required', 'Each TCO report is a single paid session. Head to your dashboard to unlock this calculator.');
       }
       return isUnlocked;
-    }
-    async function consumeSessionAndLock() {
-      try {
-        const token = await getAccessToken();
-        const url = `${CONFIG.API_BASE}${CONFIG.CONSUME_SESSION_PATH}`;
-        await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' },
-          body: JSON.stringify({ service: CONFIG.SERVICE_KEY }),
-          signal: AbortSignal.timeout(10000)
-        });
-      } catch (e) {
-        console.warn('⚠️ Could not mark session as consumed on server:', e.message);
-      }
-      isUnlocked = false;
-      sessionConsumed = true;
-      document.getElementById('calculateBtn').disabled = true;
-      showLockOverlay('Session Used', 'This paid TCO report has been used. Return to the dashboard to pay for another session.');
-      showSessionUsedBanner();
     }
     function showSessionUsedBanner() {
       const banner = document.getElementById('sessionUsedBanner');
@@ -1291,7 +1270,7 @@
         }
         dom.lastUpdated.textContent = new Date().toLocaleDateString('en-KE', { year:'numeric', month:'short', day:'numeric' });
         dom.financeFields.style.display = 'none';
-        console.log('✅ Auto-D TCO initialized (calls calculate_vehicle_ownership via Supabase RPC) - pay-per-session gating active');
+        console.log('✅ Auto-D TCO initialized through authenticated ownership API - one payment per saved report');
       } catch(e) { setStatus('error','Init error: '+e.message); }
       dom.loadingOverlay.classList.remove('active');
     }
