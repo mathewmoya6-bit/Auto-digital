@@ -136,7 +136,11 @@ class MpesaService:
         """
 
         try:
-            return await self._get_service(service_code)
+            normalized_code = (service_code or "").strip().lower()
+            # Backward compatibility for the legacy Instant Value page key.
+            if normalized_code in {"instant_value", "instant-value", "instant value"}:
+                normalized_code = "valuation"
+            return await self._get_service(normalized_code)
         except Exception:
             return None
 
