@@ -386,6 +386,22 @@
             .watermark-overlay { opacity: 0.13 !important; }
             .watermark-overlay .wm-text { color: #b8860b !important; }
         }
+        /* A saved report opened from the customer dashboard is a read-only document, not a calculator session. */
+        body.report-view-only .main-grid { grid-template-columns: minmax(0, 1fr) !important; }
+        body.report-view-only .calculator-panel { display: none !important; }
+        body.report-view-only #savedReportArchive,
+        body.report-view-only #sessionUsedBanner { display: none !important; }
+        body.report-view-only .results-panel { display: block !important; }
+        body.report-view-only #professionalReportHeader { margin-top: 0; }
+        body.report-view-only .report-view-toolbar {
+            display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+            padding:14px 18px;margin:0 0 16px;border:1px solid var(--border);
+            border-radius:10px;background:#111827;color:var(--text-primary);
+        }
+        body.report-view-only .report-view-toolbar a {
+            color:#0a0c15;background:var(--amber);padding:9px 14px;border-radius:7px;
+            font-weight:700;text-decoration:none;
+        }
     </style>
 </head>
 <body>
@@ -828,6 +844,7 @@
             let calculationInProgress = false;
             let redirectTimer = null;
             let savedMileageReports = [];
+            const requestedSavedReportId = new URLSearchParams(window.location.search).get('viewReport');
 
             // ─── DOM REFS ──────────────────────────────────────────────
             const el = {
@@ -1190,6 +1207,7 @@
                     const unlocked = await checkUnlockStatus();
                     const restored = await loadLatestSavedReport();
                     await loadSavedReportArchive();
+                    openRequestedSavedReport();
                     if (unlocked) {
                         showToast('Signed in. Your paid session is ready.', 'success');
                     } else if (restored) {
@@ -2179,6 +2197,34 @@
                 }
             }
 
+            function activateSavedReportReadOnlyMode() {
+                document.body.classList.add('report-view-only');
+                const header = document.getElementById('professionalReportHeader');
+                if (header && !document.getElementById('savedReportReadOnlyNotice')) {
+                    const notice = document.createElement('div');
+                    notice.id = 'savedReportReadOnlyNotice';
+                    notice.className = 'report-view-toolbar';
+                    notice.innerHTML = '<span><strong>Archived report · Read only</strong><br><small>This is your original saved report. Inputs and recalculation are disabled. Opening or printing it does not use a payment.</small></span><a href="/dashboard.html">Back to customer dashboard</a>';
+                    header.parentNode.insertBefore(notice, header);
+                }
+                const results = document.getElementById('resultsPanel');
+                if (results) results.style.display = 'block';
+            }
+
+            function openRequestedSavedReport() {
+                if (!requestedSavedReportId || !isAuthenticated) return false;
+                const index = savedMileageReports.findIndex(entry =>
+                    String(entry?.report?.id ?? entry?.id ?? '') === String(requestedSavedReportId)
+                );
+                if (index < 0) {
+                    setStatus('warning', 'That saved report could not be found in your account. Please return to the dashboard and select one of your reports.');
+                    return false;
+                }
+                displaySavedMileageReport(index);
+                activateSavedReportReadOnlyMode();
+                return true;
+            }
+
             function displaySavedMileageReport(index) {
                 const entry = savedMileageReports[index];
                 if (!entry || !entry.report) return;
@@ -2730,6 +2776,7 @@
                     await checkUnlockStatus();
                     await loadLatestSavedReport();
                     await loadSavedReportArchive();
+                    openRequestedSavedReport();
                     el.loadingStatus.textContent = 'Loading routes...';
                     await loadRoutes();
                     renderRouteChips();
