@@ -84,8 +84,17 @@ async def get_current_user(
             )
 
             if profile and profile.data:
-                logger.debug(f"Found profile for user: {user.id}")
-                return profile.data
+                # The profiles.id column may be a legacy profile-row identifier.
+                # All payment, entitlement and report ownership is keyed to the
+                # Supabase Auth UUID, so expose that canonical UUID as "id".
+                # Preserve the profile row identifier separately for callers
+                # that explicitly need it.
+                normalized_profile = dict(profile.data)
+                normalized_profile["profile_id"] = profile.data.get("id")
+                normalized_profile["id"] = str(user.id)
+                normalized_profile["user_id"] = str(user.id)
+                logger.debug("Loaded profile for authenticated user %s", user.id)
+                return normalized_profile
 
         except Exception:
             logger.exception("Failed to load profile")
