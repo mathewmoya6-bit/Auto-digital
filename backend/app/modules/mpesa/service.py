@@ -827,6 +827,48 @@ class MpesaService:
         if access.get("has_access"):
             return access
 
+        # Restore an unused verified payment if its single active entitlement
+        # was consumed/expired while another completed payment remains unused.
+        # This preserves one payment = one report across multiple purchases.
+        completed_unspent = (
+            self.supabase.table("payments")
+            .select("id,amount,service_id,mpesa_receipt,mpesa_receipt_number,created_at")
+            .eq("user_id", user_id)
+            .eq("service_id", service["id"])
+            .eq("status", self.STATUS_COMPLETED)
+            .eq("result_code", "0")
+            .eq("unlock_status", "completed")
+            .order("created_at", desc=True)
+            .limit(10)
+            .execute()
+        )
+        for payment in completed_unspent.data or []:
+            receipt = payment.get("mpesa_receipt") or payment.get("mpesa_receipt_number")
+            if not receipt:
+                continue
+            used = (
+                self.supabase.table("reports")
+                .select("id")
+                .eq("payment_id", payment["id"])
+                .limit(1)
+                .execute()
+            )
+            if used.data:
+                continue
+            try:
+                await self.unlock_service(
+                    user_id=user_id,
+                    service_id=service["id"],
+                    payment_id=payment["id"],
+                    callback_amount=float(payment.get("amount") or 0),
+                    expected_amount=float(payment.get("amount") or 0),
+                )
+                access = await self.check_service_access_by_id(user_id, service["id"])
+                if access.get("has_access"):
+                    return access
+            except Exception:
+                logger.exception("Unused completed valuation payment could not restore access for payment %s", payment.get("id"))
+
         # First reconcile already-confirmed successful payments that have
         # not yet produced an entitlement. Keep this separate from pending
         # STK requests: a burst of abandoned prompts must never push a real,
