@@ -73,7 +73,11 @@ class ValuationRepository:
                     model,
                     trim_level,
                     manufacture_year,
-                    crsp_kes
+                    crsp_kes,
+                    body_type,
+                    engine_capacity,
+                    fuel,
+                    transmission
                     """
                 )
                 .ilike("make", make)
