@@ -443,8 +443,9 @@ class MpesaService:
             "created_at": now.isoformat(),
         }
 
-        if payment_id:
-            row["payment_id"] = payment_id
+        # user_services has no payment_id column in the production schema.
+        # The payment remains auditable in public.payments; do not send an
+        # unsupported field in this entitlement upsert.
 
         result = (
             supabase
