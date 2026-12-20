@@ -204,7 +204,7 @@ class ValuationEngine:
                     status_code=422,
                 )
             chosen = selected[0]
-            if requested_trim and (chosen.trim_level or "").strip().lower() != requested_trim:
+            if requested_trim and (chosen.trim_level or "Base").strip().lower() != requested_trim:
                 raise ValuationEngineError(
                     "The selected CRSP variant does not match the selected trim. Please reselect the vehicle variant.",
                     status_code=422,
