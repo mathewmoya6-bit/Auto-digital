@@ -403,6 +403,36 @@
             font-weight:700;text-decoration:none;
         }
     </style>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+/* Auto-D Kenya report identity and print document treatment */
+.report-hero-top{align-items:center}
+.mileage-brand-lockup{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.mileage-brand-mark{width:48px;height:48px;flex:0 0 48px}
+.mileage-brand-mark svg{display:block;width:100%;height:100%}
+.mileage-brand-copy strong{display:block;color:#facc15;font:800 16px/1.1 'Space Grotesk',Arial,sans-serif;letter-spacing:.11em}
+.mileage-brand-copy span{display:block;margin-top:4px;color:#aebdd0;font:600 8px/1.4 Inter,Arial,sans-serif;letter-spacing:.13em;text-transform:uppercase}
+.mileage-report-footer{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-top:24px;padding:14px 16px;border-top:2px solid #c9a227;background:rgba(234,179,8,.045);position:relative;z-index:2;break-inside:avoid;page-break-inside:avoid}
+.mileage-report-footer .footer-brand{font:800 12px Inter,Arial,sans-serif;letter-spacing:.12em;color:#facc15}
+.mileage-report-footer .footer-copy{font:500 9px/1.7 Inter,Arial,sans-serif;color:#aebdd0}
+.mileage-report-footer .footer-copy strong{color:#fff}
+.mileage-report-qr{width:82px;height:82px;flex:0 0 82px;padding:5px;background:#fff;border:1px solid #d7dee8;border-radius:5px}
+.mileage-report-qr svg{width:100%;height:100%;display:block}
+@media(max-width:600px){.mileage-brand-mark{width:40px;height:40px;flex-basis:40px}.mileage-brand-copy strong{font-size:13px}.mileage-report-footer{align-items:flex-start}.mileage-report-qr{width:72px;height:72px;flex-basis:72px}}
+@media print{
+ body{background:#fff!important;color:#172033!important}
+ .wrap{max-width:none!important;padding:0!important}
+ #resultsPanel{display:block!important;gap:10px!important}
+ #professionalReportHeader{background:#0f172a!important;box-shadow:none!important;break-inside:avoid;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .result-card{background:#fff!important;color:#172033!important;border:1px solid #cbd5e1!important;box-shadow:none!important;break-inside:avoid;page-break-inside:avoid}
+ .result-card .card-title{color:#8a6500!important}
+ .mileage-report-footer{background:#fff!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .mileage-report-footer .footer-brand{color:#8a6500!important}
+ .mileage-report-footer .footer-copy{color:#475569!important}
+ .mileage-report-footer .footer-copy strong{color:#0f172a!important}
+ .watermark-overlay{opacity:.11!important}
+}
+</style>
 </head>
 <body>
 
@@ -644,6 +674,10 @@
                 <section class="report-hero" id="professionalReportHeader" aria-label="Mileage report executive summary">
                     <div class="report-hero-top">
                         <div>
+                            <div class="mileage-brand-lockup">
+                                <div class="mileage-brand-mark"><svg viewBox="0 0 46 46" role="img" aria-label="Auto-D Kenya logo"><rect width="46" height="46" rx="10" fill="#eab308"/><text x="23" y="21" font-size="19" font-family="Georgia,serif" font-weight="700" text-anchor="middle" fill="#0f172a">D</text><path d="M13 38 A11 11 0 0 1 33 38" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/><line x1="23" y1="38" x2="29" y2="31" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/><circle cx="23" cy="38" r="1.6" fill="#0f172a"/></svg></div>
+                                <div class="mileage-brand-copy"><strong>AUTO-D KENYA</strong><span>Vehicle Data &amp; Valuation Services</span></div>
+                            </div>
                             <div class="report-brandline">AUTO-D KENYA · VEHICLE INTELLIGENCE</div>
                             <div class="report-kicker">Professional vehicle cost assessment</div>
                             <h2>Vehicle Mileage &amp; Running Cost Report</h2>
@@ -2471,6 +2505,29 @@
 
                 // Stamp the report with a watermark tied to this paid session.
                 injectWatermark(watermarkLabel());
+
+                // Add a consistent branded footer and a QR code to the official Auto-D website.
+                const resultsHost = el.resultsPanel;
+                if (resultsHost) {
+                    let footer = document.getElementById('mileageReportBrandFooter');
+                    if (footer) footer.remove();
+                    let qrMarkup = '';
+                    try {
+                        if (typeof qrcode === 'function') {
+                            const qr = qrcode(0, 'M');
+                            qr.addData('https://auto-d.meipressgroup.com');
+                            qr.make();
+                            qrMarkup = qr.createSvgTag(4, 2);
+                        }
+                    } catch (qrError) { console.warn('Mileage report QR generation unavailable:', qrError); }
+                    footer = document.createElement('footer');
+                    footer.id = 'mileageReportBrandFooter';
+                    footer.className = 'mileage-report-footer';
+                    const refNode = document.getElementById('reportReference');
+                    const reportRef = refNode ? refNode.textContent : 'AUTO-D MILEAGE';
+                    footer.innerHTML = '<div class="footer-copy"><div class="footer-brand">AUTO-D KENYA</div><strong>VEHICLE MILEAGE &amp; RUNNING COST REPORT</strong><br>Prepared for planning and budgeting. Figures are estimates based on the data and assumptions disclosed in this report.<br><span>Report reference: ' + escapeHTML(reportRef || 'AUTO-D MILEAGE') + '</span><br>Scan to visit auto-d.meipressgroup.com</div><div class="mileage-report-qr" aria-label="QR code linking to Auto-D Kenya website">' + qrMarkup + '</div>';
+                    resultsHost.appendChild(footer);
+                }
             }
 
             // ─── MAIN CALCULATE FUNCTION ───────────────────────────────
