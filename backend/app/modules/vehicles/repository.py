@@ -923,8 +923,13 @@ class VehicleRepository:
         def fetch_crsp():
             rows, start = set(), 0
             while True:
+                # Use the compact CRSP source table, not vehicle_crsp_lookup.
+                # The lookup view expands records across many year/valuation rows
+                # and can require hundreds of REST pages, exceeding the browser's
+                # catalogue-load timeout. The source table contains one row per
+                # CRSP vehicle and is sufficient to derive supported makes.
                 response = (
-                    self.supabase.table("vehicle_crsp_lookup")
+                    self.supabase.table("vehicle_crsp")
                     .select("make")
                     .not_.is_("make", "null")
                     .range(start, start + self.PAGE_SIZE - 1)
