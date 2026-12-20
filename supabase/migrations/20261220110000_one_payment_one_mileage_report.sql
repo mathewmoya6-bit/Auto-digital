@@ -1,3 +1,6 @@
+alter table public.running_cost_calculations
+    add column if not exists report_data jsonb;
+
 create or replace function public.complete_paid_mileage_calculation(
     p_user_id uuid,
     p_service_code text,
@@ -44,7 +47,7 @@ begin
         fuel_price_per_liter, crsp_kes, fuel_cost_per_km, service_cost_per_km,
         tyre_cost_per_km, repair_cost_per_km, depreciation_per_km,
         total_cost_per_km, annual_cost, monthly_cost, recommended_rate_per_km,
-        calculated_at
+        calculated_at, report_data
     ) values (
         p_user_id,
         (p_calculation->>'engine_capacity_id')::bigint,
@@ -61,7 +64,8 @@ begin
         nullif(p_calculation->>'annual_cost','')::numeric,
         nullif(p_calculation->>'monthly_cost','')::numeric,
         nullif(p_calculation->>'recommended_rate_per_km','')::numeric,
-        coalesce(nullif(p_calculation->>'calculated_at','')::timestamp, now())
+        coalesce(nullif(p_calculation->>'calculated_at','')::timestamp, now()),
+        p_calculation->'report_data'
     )
     returning id into v_calculation_id;
 
