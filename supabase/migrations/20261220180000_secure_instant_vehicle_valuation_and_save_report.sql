@@ -250,3 +250,17 @@ GRANT EXECUTE ON FUNCTION public.calculate_paid_vehicle_valuation(
     character varying, character varying, numeric, character varying,
     character varying, character varying, character varying, character varying
 ) TO service_role;
+
+
+-- The original calculator RPC is an internal implementation detail.
+-- Only the backend service role may call it directly; browser clients must
+-- use the paid wrapper above.
+REVOKE ALL ON FUNCTION public.calculate_vehicle_valuation(
+    bigint, integer, integer, character varying, character varying,
+    character varying, character varying, numeric
+) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.calculate_vehicle_valuation(
+    bigint, integer, integer, character varying, character varying,
+    character varying, character varying, numeric
+) TO service_role;
