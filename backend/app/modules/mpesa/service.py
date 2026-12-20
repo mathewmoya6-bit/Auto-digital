@@ -440,7 +440,7 @@ class MpesaService:
             "status": self.ACCESS_ACTIVE,
             "expires_at": expiry,
             "updated_at": now.isoformat(),
-            "created_at": now.isoformat(),
+            "purchased_at": now.isoformat(),
         }
 
         # user_services has no payment_id column in the production schema.
