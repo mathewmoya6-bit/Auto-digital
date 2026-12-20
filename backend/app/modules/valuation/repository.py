@@ -78,6 +78,7 @@ class ValuationRepository:
                 )
                 .ilike("make", make)
                 .ilike("model", model)
+                .eq("crsp_status", "AVAILABLE")
                 .execute()
             )
 
