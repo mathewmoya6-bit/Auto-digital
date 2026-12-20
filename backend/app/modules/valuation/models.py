@@ -36,6 +36,10 @@ class CRSPRecord(BaseModel):
     trim_level: Optional[str] = None
     manufacture_year: Optional[int] = None
     crsp_kes: Optional[float] = None
+    body_type: Optional[str] = None
+    engine_capacity: Optional[str] = None
+    fuel: Optional[str] = None
+    transmission: Optional[str] = None
 
     @property
     def year(self) -> Optional[int]:
