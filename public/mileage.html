@@ -1229,7 +1229,14 @@
 
                 while (true) {
                     let query = supabaseClient.from(CONFIG.VIEW_NAME).select(select);
-                    if (filter) query = query.eq(filter.column, filter.value);
+                    if (filter) {
+                        const filters = Array.isArray(filter) ? filter : [filter];
+                        filters.forEach(item => {
+                            if (item && item.column && item.value !== undefined && item.value !== null) {
+                                query = query.eq(item.column, item.value);
+                            }
+                        });
+                    }
                     if (order) query = query.order(order.column, { ascending: order.ascending !== false });
                     query = query.range(from, from + PAGE_SIZE - 1);
 
@@ -1333,17 +1340,29 @@
             async function loadEngineCapacities(generationId) {
                 try {
                     setStatus('info', 'Loading engine capacities...');
-                    const filter = { column: 'manufacture_year', value: parseInt(generationId) };
+                    const filter = [
+                        { column: 'manufacture_year', value: parseInt(generationId) },
+                        { column: 'make', value: el.makeSelect.value },
+                        { column: 'model', value: el.modelSelect.value }
+                    ];
 
+                    // Apply all three selectors together. Filtering by year alone
+                    // mixed engines from unrelated makes/models into the dropdown.
                     const data = await queryCRSPView(
-                        `crsp_id, engine_capacity, fuel, transmission, 
+                        `crsp_id, engine_capacity, fuel, transmission,
                          body_type, make, model, manufacture_year, crsp_kes`,
                         filter,
                         { column: 'engine_capacity', ascending: true }
                     );
 
                     const grouped = {};
+                    const seenCrspIds = new Set();
                     data.forEach(v => {
+                        // The joined CRSP view can repeat a CRSP record because of
+                        // one-to-many joins. Keep one authoritative option per crsp_id.
+                        const id = String(v.crsp_id);
+                        if (seenCrspIds.has(id)) return;
+                        seenCrspIds.add(id);
                         const key = v.engine_capacity || 'Unknown';
                         if (!grouped[key]) {
                             grouped[key] = {
@@ -1369,29 +1388,37 @@
             async function loadVariantDetails(crspId) {
                 try {
                     setStatus('info', 'Loading vehicle details...');
-                    const data = await queryCRSPView('*', { column: 'crsp_id', value: crspId });
-                    if (data && data.length > 0) {
-                        const v = data[0];
-                        console.log(`✅ Loaded variant: ${v.make} ${v.model} ${v.engine_capacity}cc`);
+                    // Read the base CRSP table by its primary key. The joined
+                    // vehicle_crsp_lookup view duplicates rows and is not safe for
+                    // selecting a single vehicle profile.
+                    const { data, error } = await supabaseClient
+                        .from('vehicle_crsp')
+                        .select('crsp_id,make_id,model_id,make,model,trim_level,engine_capacity,engine_capacity_cc,fuel,transmission,body_type,drive_config,horsepower,seating_capacity,crsp_kes,manufacture_year')
+                        .eq('crsp_id', crspId)
+                        .maybeSingle();
+                    if (error) throw error;
+                    if (data) {
+                        const v = data;
+                        console.log(`Loaded exact CRSP variant: ${v.make} ${v.model} ${v.engine_capacity_cc || v.engine_capacity}cc (#${v.crsp_id})`);
                         return {
                             variant_id: v.crsp_id,
                             make_id: v.make_id,
                             model_id: v.model_id,
                             make_name: v.make,
                             model_name: v.model,
-                            variant_name: v.model,
-                            engine_size_cc: v.engine_capacity,
+                            variant_name: v.trim_level || v.model,
+                            engine_size_cc: v.engine_capacity_cc || v.engine_capacity,
                             fuel_type_name: v.fuel,
                             transmission_type_name: v.transmission,
                             body_type_name: v.body_type,
-                            power_hp: null,
+                            power_hp: v.horsepower,
                             torque_nm: null,
                             fuel_consumption_combined: null,
                             co2_emissions: null,
-                            seats: null,
+                            seats: v.seating_capacity,
                             doors: null,
-                            drive_type_name: v.drive_configuration,
-                            trim_level: null,
+                            drive_type_name: v.drive_config,
+                            trim_level: v.trim_level,
                             crsp_kes: v.crsp_kes,
                             manufacture_year: v.manufacture_year
                         };
@@ -1408,12 +1435,13 @@
             async function refreshCRSPReference(crspId, variantData) {
                 try {
                     if (crspId) {
-                        const data = await queryCRSPView(
-                            'crsp_kes, make, model, engine_capacity, fuel, transmission, body_type',
-                            { column: 'crsp_id', value: crspId }
-                        );
-                        if (data && data.length > 0) {
-                            const record = data[0];
+                        const { data: record, error } = await supabaseClient
+                            .from('vehicle_crsp')
+                            .select('crsp_kes,make,model,engine_capacity,engine_capacity_cc,fuel,transmission,body_type')
+                            .eq('crsp_id', crspId)
+                            .maybeSingle();
+                        if (error) throw error;
+                        if (record) {
                             crspReferenceData = {
                                 crsp_kes: record.crsp_kes,
                                 make: record.make,
