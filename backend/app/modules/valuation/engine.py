@@ -362,6 +362,7 @@ class ValuationEngine:
                 transmission=req.transmission,
                 engine_capacity=req.engine_capacity,
                 registration=req.registration,
+                previous_owners=req.previous_owners,
             )
 
         except RepositoryError as exc:
