@@ -434,6 +434,14 @@
             </div>
         </div>
 
+        <div class="card" id="customerReportsCard">
+            <div class="card-header">
+                <div class="card-title">📄 My Mileage Reports <span class="badge">Saved</span></div>
+                <button class="btn btn-sm btn-outline" id="refreshReportsBtn"><i class="fas fa-sync-alt"></i> Refresh</button>
+            </div>
+            <div id="customerReports"><span class="loading"><span class="spinner"></span> Loading saved reports...</span></div>
+        </div>
+
         <div class="card">
             <div class="card-header">
                 <div class="card-title">📜 Payment History <span class="badge">Recent</span></div>
@@ -458,7 +466,7 @@
     const CONFIG = window.APP_CONFIG || {
         SUPABASE_URL: 'https://xgkdbithhlvoqjnqvfmj.supabase.co',
         SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhna2RiaXRoaGx2b3FqbnF2Zm1qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2NTE4NzQsImV4cCI6MjA5ODIyNzg3NH0.-4P2aQAlDl_4oW0C18gh7cEBzoIKeiLUmMnITz-Nt9Y',
-        API_BASE: 'https://auto-digital.onrender.com/api/v1'
+        API_BASE: 'https://auto-d-api.onrender.com/api/v1'
     };
 
     const SUPABASE_URL = CONFIG.SUPABASE_URL;
@@ -637,6 +645,7 @@
         await fetchUserServices(user.id);
         renderTabs(allServices);
         loadHistory();
+        await loadCustomerReports();
         setStatus('✅ Ready', 'success');
 
         authCheckComplete = true;
@@ -776,6 +785,44 @@
         } catch (e) {
             console.warn('⚠️ Could not fetch user services:', e);
             return {};
+        }
+    }
+
+    // ─── CUSTOMER MILEAGE REPORT ARCHIVE ─────────────────────────
+    async function loadCustomerReports() {
+        const target = document.getElementById('customerReports');
+        if (!target) return;
+        if (!isAuthenticated || !currentUser) {
+            target.textContent = 'Please sign in to view your saved reports.';
+            return;
+        }
+        try {
+            const client = initSupabase();
+            const { data: { session } } = await client.auth.getSession();
+            if (!session?.access_token) throw new Error('Your login session has expired.');
+            const response = await fetch(`${API_BASE}/payments/mileage-reports`, {
+                headers: { 'Authorization': `Bearer ${session.access_token}`, 'Accept': 'application/json' }
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.detail || 'Could not load saved reports.');
+            const reports = Array.isArray(payload) ? payload : (payload.reports || payload.items || []);
+            if (!reports.length) {
+                target.innerHTML = '<div class="empty-state"><div class="empty-icon">📄</div><div class="empty-title">No saved mileage reports yet</div><p>Complete a paid mileage calculation and your report will appear here.</p></div>';
+                return;
+            }
+            const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+            target.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Report</th><th>Vehicle</th><th>Date</th><th>Trip cost</th><th>Action</th></tr></thead><tbody>' +
+                reports.map((r, i) => {
+                    const data = r.report_data || {};
+                    const vehicle = [r.make_name || data.make_name || r.make, r.model_name || data.model_name || r.model].filter(Boolean).join(' ') || r.vehicle_name || 'Vehicle details saved';
+                    const date = r.created_at ? new Date(r.created_at).toLocaleDateString('en-KE') : '—';
+                    const amount = r.trip_total ?? r.total_cost ?? data.result?.trip_total ?? data.result?.total_cost;
+                    const ref = r.report_reference || r.reference || (r.calculation_id ? `ADK-${new Date(r.created_at || Date.now()).getFullYear()}-${String(r.calculation_id).padStart(6,'0')}` : `Saved report ${i+1}`);
+                    return `<tr><td>${safe(ref)}</td><td>${safe(vehicle)}</td><td>${safe(date)}</td><td>${amount == null ? '—' : 'KSh ' + Number(amount).toLocaleString('en-KE')}</td><td><a class="btn btn-primary btn-sm" href="/mileage.html#saved-reports">Open report archive</a></td></tr>`;
+                }).join('') + '</tbody></table></div>';
+        } catch (error) {
+            console.error('Mileage report archive error:', error);
+            target.innerHTML = `<div class="empty-state"><div class="empty-title">Unable to load reports</div><p>${String(error.message || 'Please try again.').replace(/[&<>"]/g, '')}</p><a class="btn btn-outline btn-sm" href="/mileage.html#saved-reports">Open mileage reports</a></div>`;
         }
     }
 
@@ -984,6 +1031,7 @@
         }
         renderTabs(allServices);
         await loadHistory();
+        await loadCustomerReports();
         showToast('🔄 Dashboard refreshed', 'info');
     };
 
@@ -1214,6 +1262,7 @@
 
         payBtn.addEventListener('click', initiatePayment);
         refreshHistoryBtn.addEventListener('click', window.refresh);
+        document.getElementById('refreshReportsBtn')?.addEventListener('click', loadCustomerReports);
 
         checkAuthAndLoad();
     });
