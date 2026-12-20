@@ -2486,7 +2486,21 @@
                         grid.style.opacity = '';
                         grid.style.pointerEvents = '';
                     }
-                    this.updateValuateButton(false, '🔒 Select a trim');
+
+                    // Access status is refreshed periodically. Preserve the
+                    // customer's current vehicle selection during that refresh;
+                    // otherwise every 30-second check re-locks the valuation
+                    // button even though the selected trim and paid session remain valid.
+                    const trimValue = this.elements.trimSelect?.value || '';
+                    const selectedTrim = (window.app?.state?.allTrims || [])
+                        .find(item => String(item.crsp_id) === String(trimValue));
+                    const canValuate = !!(
+                        window.app?.state?.isAuthenticated &&
+                        window.app?.state?.hasAccess &&
+                        selectedTrim &&
+                        Number(selectedTrim.crsp_kes) > 0
+                    );
+                    this.updateValuateButton(canValuate, canValuate ? '🚀 Get AI Valuation' : '🔒 Select a trim');
                 }
 
                 updateCreditsBadge(credits) {
