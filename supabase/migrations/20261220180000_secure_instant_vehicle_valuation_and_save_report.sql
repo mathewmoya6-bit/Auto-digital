@@ -78,10 +78,8 @@ BEGIN
       FROM public.user_services us
      WHERE us.user_id = p_user_id
        AND us.service_id = v_service_id
-       AND (
-            (us.status = 'active' AND (us.expires_at IS NULL OR us.expires_at > now()))
-            OR (us.status = 'expired' AND us.expires_at >= now() - interval '15 minutes')
-       )
+       AND us.status = 'active'
+       AND (us.expires_at IS NULL OR us.expires_at > now())
      FOR UPDATE;
 
     IF v_access_id IS NULL THEN
