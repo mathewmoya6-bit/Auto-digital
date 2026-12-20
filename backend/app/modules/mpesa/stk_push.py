@@ -97,7 +97,7 @@ class StkPushService:
         self.passkey = settings.MPESA_PASSKEY
         self.shortcode = settings.MPESA_SHORTCODE
 
-        self.callback_url = settings.MPESA_CALLBACK_URL
+        self.callback_url = settings.get_callback_url()
         self.base_url = settings.get_mpesa_base_url()
 
         self.timeout = settings.get_mpesa_timeout()
