@@ -3744,12 +3744,22 @@
                         const flagged = !validKenya || !accurate;
                         if (statusEl) {
                             statusEl.className = 'location-state ' + (flagged ? 'flagged' : 'captured');
+                            const reasons = [];
+                            if (!validKenya) reasons.push('coordinates outside Kenya or invalid');
+                            if (!accurate) reasons.push(`accuracy ${Math.round(coords.accuracy)} m (required ≤100 m)`);
                             statusEl.textContent = flagged
-                                ? `GPS flagged — ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}; accuracy ${Math.round(coords.accuracy)} m. Outside Kenya or accuracy worse than 100 m.`
+                                ? `GPS flagged for manual review — ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}; ${reasons.join('; ')}. This is a warning only: it does not lock or prevent valuation.`
                                 : `Device GPS captured: ${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)} (±${Math.round(coords.accuracy)} m). Captured at ${this.state.physicalLocation.capturedAt}. Not independently spoof-proof.`;
                         }
                         if (button) button.disabled = false;
-                        this.ui.showToast(flagged ? 'GPS location flagged for manual review' : 'Device GPS captured; it is not spoof-proof', flagged ? 'warning' : 'info');
+                        // GPS evidence is review-only. Restore the valuation action
+                        // from vehicle selection and paid access, never from GPS status.
+                        const trimValue = this.ui.elements.trimSelect?.value;
+                        const selectedTrim = this.state.allTrims.find(t => String(t.crsp_id) === String(trimValue));
+                        if (this.state.isAuthenticated && this.state.hasAccess && selectedTrim) {
+                            this.ui.updateValuateButton(true);
+                        }
+                        this.ui.showToast(flagged ? 'GPS flagged for manual review; valuation remains available' : 'Device GPS captured; it is not spoof-proof', flagged ? 'warning' : 'info');
                     }, error => {
                         if (statusEl) { statusEl.className = 'location-state flagged'; statusEl.textContent = 'Location not captured: ' + (error.message || 'permission denied') + '. No coordinates will be invented.'; }
                         if (button) button.disabled = false;
