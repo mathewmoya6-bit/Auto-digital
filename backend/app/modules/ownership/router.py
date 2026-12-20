@@ -32,9 +32,12 @@ async def _require_ownership_access(user_id: str) -> Dict[str, Any]:
     if not service:
         raise HTTPException(status_code=503, detail="Ownership service is not available")
 
-    access = await payments.check_service_access_by_id(
+    # Reconcile confirmed Safaricom payments before denying access. This
+    # prevents a paid customer from being asked to pay again if the callback
+    # was delayed but the payment is already confirmed in the payments table.
+    access = await payments.reconcile_service_access(
         user_id=user_id,
-        service_id=service["id"],
+        service_code="ownership",
     )
     if not access.get("has_access"):
         raise HTTPException(
