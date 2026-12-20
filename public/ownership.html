@@ -1186,6 +1186,28 @@ body.report-view-only #resultsPanel .report-doc-heading .meta{font-size:11px;col
     //   engine_capacity_cc, crsp_base_price,
     //   fuel_consumption_l_per_100km, fuel_price,
     //   total_fuel, total_maintenance, total_tyres, total_insurance
+    // Shared report identity markup used by the ownership-cost report renderer.
+    // Keep this helper in the same page script so saved and freshly calculated
+    // reports both receive the same logo, reference, footer and website QR.
+    function autoDReportBranding(reportReference, reportTitle) {
+      const safeReference = escapeHTML(String(reportReference || 'AUTO-D TCO'));
+      const safeTitle = escapeHTML(String(reportTitle || 'TOTAL COST OF OWNERSHIP'));
+      let qrMarkup = '';
+      try {
+        if (typeof qrcode === 'function') {
+          const qr = qrcode(0, 'M');
+          qr.addData('https://auto-d.meipressgroup.com');
+          qr.make();
+          qrMarkup = qr.createSvgTag(4, 2);
+        }
+      } catch (error) {
+        console.warn('Auto-D report QR generation unavailable:', error);
+      }
+      const logo = '<svg viewBox="0 0 64 64" role="img" aria-label="Auto-D Kenya logo" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="autodLogoGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#facc15"/><stop offset="1" stop-color="#b88912"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="13" fill="#0b1426"/><path d="M15 46 29 15h8l14 31H40l-3-8H25l-3 8z" fill="url(#autodLogoGold)"/><path d="M28 31h6l-3-8z" fill="#0b1426"/><path d="M42 17h7v7h-7z" fill="#fff" opacity=".9"/></svg>';
+      return '<div class="autod-brand-header"><div class="autod-brand-logo">' + logo + '</div><div><strong>AUTO-D KENYA</strong><span>Vehicle Data &amp; Valuation Services</span></div><div class="autod-brand-type">VEHICLE INTELLIGENCE</div></div>' +
+        '<footer class="autod-brand-footer"><div><strong>' + safeTitle + '</strong><span>Auto-D Kenya · Professional vehicle cost assessment</span><small>Report reference: ' + safeReference + '</small><small>Planning estimate based on disclosed assumptions; not an inspection certificate.</small><small>Scan to visit auto-d.meipressgroup.com</small></div><div class="autod-qr" aria-label="QR code linking to Auto-D Kenya website">' + qrMarkup + '</div></footer>';
+    }
+
     function renderResults(result, reportMeta = {}) {
       // Add a branded report masthead without changing the saved calculation payload.
       const reportHost = document.getElementById('resultsPanel');
