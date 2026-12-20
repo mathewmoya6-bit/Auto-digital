@@ -450,6 +450,14 @@
             <div id="customerOwnershipReports"><span class="loading"><span class="spinner"></span> Loading saved ownership reports...</span></div>
         </div>
 
+        <div class="card" id="customerValuationReportsCard">
+            <div class="card-header">
+                <div class="card-title">💰 My Instant Vehicle Valuation Reports <span class="badge">Saved</span></div>
+                <button class="btn btn-sm btn-outline" id="refreshValuationReportsBtn"><i class="fas fa-sync-alt"></i> Refresh</button>
+            </div>
+            <div id="customerValuationReports"><span class="loading">Loading saved valuation reports...</span></div>
+        </div>
+
         <div class="card">
             <div class="card-header">
                 <div class="card-title">📜 Payment History <span class="badge">Recent</span></div>
@@ -655,6 +663,7 @@
         loadHistory();
         await loadCustomerReports();
         await loadOwnershipReports();
+        await loadValuationReports();
         setStatus('✅ Ready', 'success');
 
         authCheckComplete = true;
@@ -876,6 +885,42 @@
         } catch (error) {
             console.error('Ownership report archive error:', error);
             target.innerHTML = `<div class="empty-state"><div class="empty-title">Unable to load ownership reports</div><p>${String(error.message || 'Please try again.').replace(/[&<>"]/g, '')}</p><a class="btn btn-outline btn-sm" href="/ownership.html">Open ownership calculator</a></div>`;
+        }
+    }
+
+    // ─── CUSTOMER INSTANT VALUATION REPORT ARCHIVE ─────────────
+    async function loadValuationReports() {
+        const target = document.getElementById('customerValuationReports');
+        if (!target) return;
+        if (!isAuthenticated || !currentUser) {
+            target.textContent = 'Please sign in to view your saved valuation reports.';
+            return;
+        }
+        try {
+            const client = initSupabase();
+            const { data: { session } } = await client.auth.getSession();
+            if (!session?.access_token) throw new Error('Your login session has expired.');
+            const response = await fetch(\`${API_BASE}/reports/history\`, {
+                headers: { 'Authorization': \`Bearer \${session.access_token}\`, 'Accept': 'application/json' }
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.detail || 'Could not load valuation reports.');
+            const reports = (Array.isArray(payload) ? payload : (payload.items || payload.reports || []))
+                .filter(report => String(report.report_type || '').toLowerCase() === 'valuation');
+            if (!reports.length) {
+                target.innerHTML = '<div class="empty-state"><div class="empty-icon">💰</div><div class="empty-title">No saved valuation reports yet</div><p>Complete a paid Instant Vehicle Value check and the finished report will be saved here.</p></div>';
+                return;
+            }
+            const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+            target.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Report</th><th>Date</th><th>Status</th><th>Action</th></tr></thead><tbody>' +
+                reports.map(report => {
+                    const date = report.created_at ? new Date(report.created_at).toLocaleString('en-KE') : '—';
+                    const viewUrl = \`/valuation.html?report=\${encodeURIComponent(report.id)}\`;
+                    return \`<tr><td>\${safe(report.title || 'Instant Vehicle Valuation')}</td><td>\${safe(date)}</td><td>\${safe(report.status || 'completed')}</td><td><a class="btn btn-primary btn-sm" href="\${viewUrl}">View saved report</a></td></tr>\`;
+                }).join('') + '</tbody></table></div>';
+        } catch (error) {
+            console.error('Instant valuation report archive error:', error);
+            target.innerHTML = \`<div class="empty-state"><div class="empty-title">Unable to load valuation reports</div><p>\${String(error.message || 'Please try again.').replace(/[&<>"]/g, '')}</p></div>\`;
         }
     }
 
@@ -1346,6 +1391,7 @@
         refreshHistoryBtn.addEventListener('click', window.refresh);
         document.getElementById('refreshReportsBtn')?.addEventListener('click', loadCustomerReports);
         document.getElementById('refreshOwnershipReportsBtn')?.addEventListener('click', loadOwnershipReports);
+        document.getElementById('refreshValuationReportsBtn')?.addEventListener('click', loadValuationReports);
 
         checkAuthAndLoad();
     });
