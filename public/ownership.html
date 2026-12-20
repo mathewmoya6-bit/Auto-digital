@@ -604,12 +604,18 @@
     }
 
     async function loadMakes() {
-      const rows = await queryTablePages('vehicle_makes', 'id,make', [['active', true]], { column: 'make' });
-      return rows.filter(r => r.make).map(r => ({ id: r.id, name: r.make }));
+      const rows = await queryTablePages('vehicle_crsp', 'make_id,make',
+        [['crsp_status', 'AVAILABLE']], { column: 'make' });
+      const unique = new Map();
+      rows.forEach(r => { if (r.make_id && r.make) unique.set(String(r.make_id), { id: r.make_id, name: r.make }); });
+      return [...unique.values()].sort((a,b) => a.name.localeCompare(b.name));
     }
     async function loadModels(makeId) {
-      const rows = await queryTablePages('vehicle_models', 'id,name', [['make_id', Number(makeId)], ['active', true]], { column: 'name' });
-      return rows.filter(r => r.name).map(r => ({ id: r.id, name: r.name }));
+      const rows = await queryTablePages('vehicle_crsp', 'model_id,model',
+        [['make_id', Number(makeId)], ['crsp_status', 'AVAILABLE']], { column: 'model' });
+      const unique = new Map();
+      rows.forEach(r => { if (r.model_id && r.model) unique.set(String(r.model_id), { id: r.model_id, name: r.model }); });
+      return [...unique.values()].sort((a,b) => a.name.localeCompare(b.name));
     }
     async function loadYears(modelId) {
       // The CRSP import contains reference year 2025, not vehicle manufacture
