@@ -885,24 +885,52 @@
         }
         try {
             const client = initSupabase();
-            const res = await client.from('payments').select('*').eq('user_id', currentUser.id).order('created_at', { ascending: false });
+            const res = await client.from('payments')
+                .select('*')
+                .eq('user_id', currentUser.id)
+                .order('created_at', { ascending: false });
+
+            if (res.error) throw res.error;
             if (!res.data || !res.data.length) {
                 paymentsEl.innerHTML = `<div class="empty-state"><div class="empty-icon">💳</div><div class="empty-title">No payments yet</div></div>`;
                 return;
             }
-            let html = `<div class="table-wrap"><table><thead><tr><th>Service</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>`;
+
+            const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[ch]));
+            const formatDate = value => {
+                if (!value) return '—';
+                const date = new Date(value);
+                return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-KE', {
+                    dateStyle: 'medium', timeStyle: 'short'
+                });
+            };
+
+            let html = `<div class="table-wrap"><table><thead><tr>
+                <th>Service</th><th>Amount</th><th>Status</th><th>M-Pesa Receipt</th><th>Phone</th><th>Date</th>
+            </tr></thead><tbody>`;
             res.data.forEach(p => {
-                const serviceName = allServices.find(s => s.id === p.service_id)?.name || p.service_key || 'Unknown';
-                const cls = p.status === 'completed' || p.status === 'paid' ? 'paid' : p.status === 'failed' ? 'failed' : 'pending';
-                html += `<tr><td>${serviceName}</td><td>KSh ${Number(p.amount).toLocaleString()}</td>
-                    <td><span class="status-badge ${cls}">${p.status || 'pending'}</span></td>
-                    <td>${p.created_at ? new Date(p.created_at).toLocaleDateString() : '—'}</td></tr>`;
+                const serviceName = allServices.find(s => String(s.id) === String(p.service_id))?.name || p.service_name || p.service_key || 'Auto-D service';
+                const status = String(p.status || 'pending').toLowerCase();
+                const cls = ['completed', 'paid', 'success'].includes(status) ? 'paid' : ['failed', 'cancelled', 'expired'].includes(status) ? 'failed' : 'pending';
+                const receipt = p.mpesa_receipt || p.mpesa_receipt_number || p.receipt_number || '';
+                const date = p.transaction_date || p.completed_at || p.created_at;
+                const amount = p.paid_amount ?? p.amount;
+                html += `<tr>
+                    <td>${safe(serviceName)}</td>
+                    <td>KSh ${Number(amount || 0).toLocaleString('en-KE')}</td>
+                    <td><span class="status-badge ${cls}">${safe(status)}</span></td>
+                    <td>${receipt ? `<strong title="Safaricom M-Pesa receipt">${safe(receipt)}</strong><br><small style="color:#22c55e">Verified receipt</small>` : (cls === 'paid' ? '<span style="color:#eab308">Receipt not yet recorded</span>' : '—')}</td>
+                    <td>${safe(p.paid_phone || p.phone || '—')}</td>
+                    <td>${safe(formatDate(date))}</td>
+                </tr>`;
             });
-            html += `</tbody></table></div>`;
+            html += `</tbody></table></div><p style="margin-top:10px;color:#64748b;font-size:11px">M-Pesa receipt numbers are shown only when returned and saved from Safaricom confirmation.</p>`;
             paymentsEl.innerHTML = html;
         } catch (e) {
-            console.error('Error loading history:', e);
-            paymentsEl.innerHTML = `<div class="empty-state"><div class="empty-icon">❌</div><div class="empty-title">Failed to load history</div></div>`;
+            console.error('Error loading payment history:', e);
+            paymentsEl.innerHTML = `<div class="empty-state"><div class="empty-icon">❌</div><div class="empty-title">Failed to load payment history</div><p>${String(e.message || 'Please try again.').replace(/[&<>"]/g, '')}</p></div>`;
         }
     }
 
