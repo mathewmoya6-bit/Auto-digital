@@ -512,9 +512,12 @@ class ValuationEngine:
                     ),
                     location=req.location,
                     condition=req.condition,
-                    fuel_type=req.fuel_type,
-                    transmission=req.transmission,
-                    engine_capacity=req.engine_capacity,
+                    fuel_type=crsp.fuel or req.fuel_type,
+                    transmission=crsp.transmission or req.transmission,
+                    engine_capacity=crsp.engine_capacity or req.engine_capacity,
+                    vehicle_type=row_vehicle_type or req.vehicle_type,
+                    previous_owners=req.previous_owners,
+                    registration=req.registration,
                 ),
 
                 valuation=ValuationOut(
