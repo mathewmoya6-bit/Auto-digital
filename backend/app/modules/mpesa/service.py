@@ -809,7 +809,7 @@ class MpesaService:
         # belonging to this authenticated user and this exact service.
         response = (
             self.supabase.table("payments")
-            .select("id,checkout_request_id,status,unlock_status,mpesa_receipt,mpesa_receipt_number,created_at")
+            .select("id,checkout_request_id,status,result_code,result_desc,amount,unlock_status,mpesa_receipt,mpesa_receipt_number,created_at")
             .eq("user_id", user_id)
             .eq("service_id", service["id"])
             .in_("status", ["pending", "completed"])
@@ -822,7 +822,29 @@ class MpesaService:
             if not checkout_id:
                 continue
             try:
-                await self.get_payment_status(checkout_id, user_id)
+                # A completed payment with a successful stored Daraja result code
+                # is already confirmed by the callback. Do not let a later STK
+                # query (which may return "pending" and omit the receipt) prevent
+                # the matching entitlement from being created.
+                if (
+                    payment.get("status") == self.STATUS_COMPLETED
+                    and str(payment.get("result_code")) == "0"
+                ):
+                    await self.handle_callback(
+                        checkout_request_id=checkout_id,
+                        result_code="0",
+                        result_desc=payment.get(
+                            "result_desc",
+                            "Previously confirmed M-Pesa payment reconciled",
+                        ),
+                        callback_payload={
+                            "source": "stored_successful_payment_reconciliation",
+                            "payment_id": payment.get("id"),
+                        },
+                    )
+                else:
+                    await self.get_payment_status(checkout_id, user_id)
+
                 access = await self.check_service_access_by_id(user_id, service["id"])
                 if access.get("has_access"):
                     return access
