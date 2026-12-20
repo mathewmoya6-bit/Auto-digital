@@ -225,7 +225,7 @@
       <div class="form-group"><label for="makeSelect">Vehicle Make</label><select id="makeSelect" disabled><option value="">Sign in and pay to load makes</option></select></div>
       <div class="form-group"><label for="modelSelect">Vehicle Model</label><select id="modelSelect" disabled><option value="">Select a make first</option></select></div>
       <div class="form-group"><label for="yearSelect">Manufacture Year</label><select id="yearSelect" disabled><option value="">Select a model first</option></select><small class="form-hint">Select the vehicle manufacture year. CRSP base pricing uses its 2025 reference data.</small></div>
-      <div class="form-group"><label for="trimSelect">Vehicle Trim / Variant</label><select id="trimSelect" disabled><option value="">Select a year first</option></select></div>
+      <div class="form-group"><label for="trimSelect">Vehicle Trim / Variant</label><select id="trimSelect" disabled><option value="">Select a year first</option></select><small class="form-hint">Variants are identified by engine, fuel, transmission and CRSP price.</small></div>
 
       <div class="crsp-info" id="crspInfo">
         <h4>🏛️ KRA CRSP Base Price Reference</h4>
@@ -638,25 +638,53 @@
         'crsp_id, trim_level, engine_capacity, engine_capacity_cc, fuel, transmission, drive_config, crsp_kes, body_type, make, model',
         [['model_id', validModelId], ['crsp_status', 'AVAILABLE']],
         { column: 'trim_level', ascending: true });
-      const map = {};
+
+      // In this CRSP import, many trim_level values are just "Base" while
+      // the real variant is represented by engine/fuel/transmission specs.
+      // Build a useful, stable label and collapse exact duplicate CRSP rows.
+      const unique = new Map();
       rows.forEach(r => {
-        const key = r.crsp_id;
-        if (!map[key]) {
-          map[key] = {
-            crspId: r.crsp_id,
-            make: r.make,
-            model: r.model,
-            trim: r.trim_level || '',
-            engineCapacity: r.engine_capacity || null,
-            crspKes: r.crsp_kes || null,
-            fuel: r.fuel || '',
-            transmission: r.transmission || '',
-            driveConfig: r.drive_config || '',
-            bodyType: r.body_type || ''
-          };
-        }
+        const engineCapacity = r.engine_capacity_cc || r.engine_capacity || null;
+        const fuel = String(r.fuel || '').trim();
+        const transmission = String(r.transmission || '').trim();
+        const driveConfig = String(r.drive_config || '').trim();
+        const bodyType = String(r.body_type || '').trim();
+        const trim = String(r.trim_level || '').trim();
+        const crspKes = r.crsp_kes == null ? null : Number(r.crsp_kes);
+        const meaningfulTrim = trim && !/^base$/i.test(trim);
+        const variantParts = [];
+        if (meaningfulTrim) variantParts.push(trim);
+        if (engineCapacity) variantParts.push(`${number(engineCapacity)} cc`);
+        if (fuel) variantParts.push(fuel);
+        if (transmission) variantParts.push(transmission);
+        if (driveConfig) variantParts.push(driveConfig);
+        if (bodyType) variantParts.push(bodyType);
+        const variantLabel = variantParts.join(' · ') || `CRSP variant ${r.crsp_id}`;
+        const duplicateKey = [
+          meaningfulTrim ? trim.toLowerCase() : '',
+          String(engineCapacity || '').toLowerCase(),
+          fuel.toLowerCase(),
+          transmission.toLowerCase(),
+          driveConfig.toLowerCase(),
+          bodyType.toLowerCase(),
+          crspKes == null ? '' : crspKes.toFixed(2)
+        ].join('|');
+        if (unique.has(duplicateKey)) return;
+        unique.set(duplicateKey, {
+          crspId: r.crsp_id,
+          make: r.make,
+          model: r.model,
+          trim: meaningfulTrim ? trim : variantLabel,
+          variantLabel,
+          engineCapacity,
+          crspKes,
+          fuel,
+          transmission,
+          driveConfig,
+          bodyType
+        });
       });
-      return Object.values(map);
+      return [...unique.values()].sort((a, b) => a.variantLabel.localeCompare(b.variantLabel));
     }
 
     // ─── STATE ────────────────────────────────────────────────────────
@@ -882,11 +910,11 @@
         trims.forEach(t => {
           const o = document.createElement('option');
           o.value = t.crspId;
-          o.textContent = `${t.trim || 'Base'} - KES ${number(t.crspKes)}`;
+          o.textContent = `${t.variantLabel || t.trim || 'Variant'}${t.crspKes ? ` — KES ${number(t.crspKes)}` : ''}`;
           sel.appendChild(o);
         });
         sel.disabled = false;
-        setStatus('success', `✅ Loaded ${trims.length} trims`);
+        setStatus('success', `✅ Loaded ${trims.length} distinct vehicle variants`);
       } catch (e) { console.error('Ownership trim data load failed:', e); setStatus('error', 'Failed to load trims: ' + (e.message || 'database request failed')); }
     }
 
