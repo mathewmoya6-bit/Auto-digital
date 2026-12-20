@@ -411,6 +411,7 @@ class ValuationEngine:
 
         row_make = _get(row, "make")
         row_model = _get(row, "model")
+        row_vehicle_type = _get(row, "vehicle_type")
         manufacture_year = _get(row, "manufacture_year")
         mileage_km = _get(row, "mileage_km")
 
