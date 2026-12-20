@@ -426,6 +426,18 @@ async def get_user_services_list(
     Get all available services with access status for the current user.
     """
     try:
+        # Reconcile delayed callbacks before the dashboard displays paid
+        # services. These checks are idempotent and do not initiate payments.
+        for service_code in ("ownership", "mileage"):
+            try:
+                await mpesa_service.reconcile_service_access(
+                    user_id=current_user["id"],
+                    service_code=service_code,
+                )
+            except NotFoundException:
+                # A module may not be enabled in a given deployment.
+                continue
+
         user_services = await mpesa_service.get_user_services(
             current_user["id"]
         )
