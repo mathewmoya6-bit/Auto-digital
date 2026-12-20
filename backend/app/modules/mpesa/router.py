@@ -4,6 +4,7 @@
 # ================================================================
 
 import logging
+import secrets
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
@@ -275,7 +276,7 @@ async def payment_status(
 
 
 # ================================================================
-# CALLBACK (FIXED - removed secret verification)
+# CALLBACK (authenticated callback token)
 # ================================================================
 
 @router.post("/mpesa/callback")
@@ -288,30 +289,24 @@ async def mpesa_callback(
 
     Receives payment confirmation from M-Pesa.
     """
+    configured_secret = settings.MPESA_CALLBACK_SECRET
+    supplied_secret = request.query_params.get("callback_token", "")
+    if not configured_secret or not supplied_secret or not secrets.compare_digest(supplied_secret, configured_secret):
+        logger.warning("Rejected M-Pesa callback with invalid callback token")
+        return JSONResponse(status_code=403, content={"ResultCode": 1, "ResultDesc": "Forbidden"})
+
     try:
         body = await request.json()
     except Exception:
-        logger.exception("Invalid callback payload")
-        return JSONResponse(
-            status_code=200,
-            content={
-                "ResultCode": 0,
-                "ResultDesc": "Accepted",
-            },
-        )
+        logger.warning("Invalid callback JSON payload")
+        return JSONResponse(status_code=400, content={"ResultCode": 1, "ResultDesc": "Invalid callback payload"})
 
     body_section = body.get("Body") if isinstance(body, dict) else None
     callback = body_section.get("stkCallback") if isinstance(body_section, dict) else None
 
     if callback is None or not isinstance(callback, dict):
         logger.warning("Missing or malformed stkCallback")
-        return JSONResponse(
-            status_code=200,
-            content={
-                "ResultCode": 0,
-                "ResultDesc": "Accepted",
-            },
-        )
+        return JSONResponse(status_code=400, content={"ResultCode": 1, "ResultDesc": "Invalid callback payload"})
 
     try:
         metadata = {}
@@ -327,6 +322,16 @@ async def mpesa_callback(
         if not checkout_id or result_code is None:
             logger.error("Callback missing CheckoutRequestID or ResultCode")
             return JSONResponse(status_code=400, content={"ResultCode": 1, "ResultDesc": "Invalid callback payload"})
+
+        # A successful STK callback must carry the transaction details needed
+        # to verify the payment against the pending server-created record.
+        if str(result_code) == "0" and not all([
+            metadata.get("MpesaReceiptNumber"),
+            metadata.get("Amount") is not None,
+            metadata.get("PhoneNumber"),
+        ]):
+            logger.error("Successful callback missing receipt, amount or phone metadata")
+            return JSONResponse(status_code=400, content={"ResultCode": 1, "ResultDesc": "Incomplete payment metadata"})
 
         logger.info(
             "Processing callback %s",
