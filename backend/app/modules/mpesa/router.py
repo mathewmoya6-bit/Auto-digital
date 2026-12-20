@@ -765,6 +765,19 @@ async def consume_payment_session(
     if not access.get("has_access"):
         raise HTTPException(status_code=409, detail="No active paid session to consume")
 
+    # Instant Vehicle Valuation now consumes its entitlement inside the same
+    # database transaction that calculates and saves the report. Older browser
+    # builds still call this endpoint first, so acknowledge that call without
+    # spending the session prematurely.
+    if str(service.get("code", "")).strip().lower() == "valuation":
+        return {
+            "consumed": False,
+            "deferred": True,
+            "status": "active",
+            "service": "valuation",
+            "message": "The valuation session is consumed when its report is saved.",
+        }
+
     now = datetime.now(timezone.utc).isoformat()
     result = (
         mpesa_service.supabase.table("user_services")
