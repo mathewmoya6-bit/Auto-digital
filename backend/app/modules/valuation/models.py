@@ -124,6 +124,7 @@ class ValuationResultRow(BaseModel):
 
     # --- reference -----------------------------------------------------
     valuation_reference: Optional[str] = None
+    report_id: Optional[str] = None
 
 
 __all__ = [
