@@ -771,28 +771,30 @@
     }
 
     // ─── FETCH USER SERVICES ────────────────────────────────────
-    // FIX 2: Let backend be the source of truth - just fetch, don't update
+    // Use the authenticated backend because payment entitlements are keyed
+    // to the application profile ID, not the raw Supabase Auth user ID.
     async function fetchUserServices(userId) {
         if (!userId) return {};
         try {
             const client = initSupabase();
-            const { data, error } = await client
-                .from('user_services')
-                .select(`*, services!inner (id, code, name, price, description)`)
-                .eq('user_id', userId)
-                .eq('status', 'active');
-
-            if (error) throw error;
+            const { data: { session } } = await client.auth.getSession();
+            if (!session?.access_token) throw new Error('Your login session has expired.');
+            const response = await fetch(`${API_BASE}/mpesa/user/services-list`, {
+                headers: {
+                    'Authorization': `Bearer ${session.access_token}`,
+                    'Accept': 'application/json'
+                }
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.detail || 'Could not load service access.');
             const access = {};
-            if (data) {
-                data.forEach(row => {
-                    if (row.services?.code) access[row.services.code] = true;
-                });
-            }
+            (payload.services || []).forEach(service => {
+                if (service.code) access[service.code] = service.has_access === true;
+            });
             serviceAccess = access;
             return access;
         } catch (e) {
-            console.warn('⚠️ Could not fetch user services:', e);
+            console.warn('⚠️ Could not fetch user services from backend:', e);
             return {};
         }
     }
