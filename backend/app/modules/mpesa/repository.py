@@ -116,19 +116,20 @@ class MpesaRepository:
             update,
         )
 
+        # supabase-py update builders return a SyncFilterRequestBuilder;
+        # unlike select builders, they do not support chaining .select()
+        # after .eq(). Execute the update, then read the row separately.
         result = (
             self.supabase
             .table("payments")
             .update(update)
             .eq("checkout_request_id", checkout_request_id)
-            .select()
-            .single()
             .execute()
         )
 
-        logger.info("Update returned: %s", result.data)
+        logger.info("Payment update executed for %s", checkout_request_id)
 
-        return result.data if result else None
+        return await self.get_payment_by_checkout_id(checkout_request_id)
 
     async def update_payment_status(
         self,
@@ -136,20 +137,12 @@ class MpesaRepository:
         status: str,
     ) -> Optional[Dict[str, Any]]:
 
-        result = (
-            self.supabase
-            .table("payments")
-            .update({
-                "status": status,
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-            })
-            .eq("checkout_request_id", checkout_request_id)
-            .select()
-            .single()
-            .execute()
-        )
+        self.supabase.table("payments").update({
+            "status": status,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("checkout_request_id", checkout_request_id).execute()
 
-        return result.data if result else None
+        return await self.get_payment_by_checkout_id(checkout_request_id)
 
     async def get_user_payments(
         self,
