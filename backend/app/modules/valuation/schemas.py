@@ -109,6 +109,8 @@ class ValuationRequest(BaseModel):
         ge=0,
     )
 
+    registration: Optional[str] = Field(default=None, max_length=32)
+
     @field_validator(
         "make",
         "model",
@@ -237,6 +239,7 @@ class ReportOut(BaseModel):
     """
 
     report_number: str
+    report_id: Optional[str] = None
 
 
 # =====================================================================
