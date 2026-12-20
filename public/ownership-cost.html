@@ -165,6 +165,9 @@
       .watermark-overlay { opacity: 0.13 !important; }
       .watermark-overlay .wm-text { color: #b8860b !important; }
     }
+    body.report-view-only .calculator-panel { display:none !important; }
+    body.report-view-only .main-grid { grid-template-columns:1fr !important; }
+    body.report-view-only #sessionUsedBanner { display:none !important; }
   </style>
 </head>
 <body>
@@ -278,6 +281,15 @@
     </section>
 
     <div class="results-panel" id="resultsPanel">
+
+      <div class="result-card no-print" id="savedReportsCard">
+        <div class="card-title">📁 My Saved Ownership Reports</div>
+        <div id="savedReportsList" style="display:grid;gap:8px;"><span style="color:var(--text-muted);font-size:12px;">Sign in to view your saved reports.</span></div>
+      </div>
+      <div class="result-card no-print" id="readOnlyReportNotice" style="display:none;border-color:var(--amber);">
+        <strong>Saved report — read-only</strong><div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">This is your archived report. Viewing or printing it does not use another paid calculation.</div>
+        <a href="/dashboard.html" class="dashboard-link" style="display:inline-block;margin-top:8px;">← Return to Dashboard</a>
+      </div>
 
       <!-- Session used banner -->
       <div class="session-used-banner" id="sessionUsedBanner">
@@ -562,15 +574,9 @@
     function showSessionUsedBanner() {
       const banner = document.getElementById('sessionUsedBanner');
       banner.style.display = 'flex';
-      let seconds = 10;
-      const countEl = document.getElementById('redirectCountdown');
-      countEl.textContent = seconds;
+      // Keep the completed report on screen; redirect only when the customer chooses.
+      document.getElementById('redirectCountdown').textContent = '—';
       if (redirectTimer) clearInterval(redirectTimer);
-      redirectTimer = setInterval(() => {
-        seconds -= 1;
-        countEl.textContent = Math.max(seconds, 0);
-        if (seconds <= 0) { clearInterval(redirectTimer); redirectToDashboardForPayment(); }
-      }, 1000);
     }
 
     // ─── WATERMARK ──────────────────────────────────────────────────
@@ -939,10 +945,68 @@
       dom.vehicleExtraSpecs.innerHTML = `<span><span style="color:var(--text-muted);">Drive:</span> <span style="color:var(--text-secondary);">${t.driveConfig||'—'}</span></span>`;
     }
 
+    async function apiRequest(path, options = {}) {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Please sign in again to continue.');
+      const response = await fetch(`${CONFIG.API_BASE}${path}`, {
+        ...options,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          ...(options.headers || {})
+        },
+        signal: AbortSignal.timeout(30000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || data.message || `Request failed (${response.status})`);
+      return data;
+    }
+
+    async function loadSavedReports() {
+      if (!session) return;
+      const host = document.getElementById('savedReportsList');
+      try {
+        const data = await apiRequest('/ownership/reports');
+        const reports = data.reports || [];
+        if (!reports.length) {
+          host.innerHTML = '<span style="color:var(--text-muted);font-size:12px;">No saved ownership reports yet.</span>';
+          return;
+        }
+        host.innerHTML = reports.map(report => {
+          const title = escapeHTML(report.title || 'Ownership Cost Report');
+          const date = report.created_at ? new Date(report.created_at).toLocaleString('en-KE') : '';
+          return `<button type="button" class="action-btn" data-report-id="${escapeHTML(report.id)}" style="text-align:left;display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;"><span>📄 ${title}<small style="display:block;color:var(--text-muted);margin-top:3px;">${escapeHTML(date)}</small></span><strong>Open →</strong></button>`;
+        }).join('');
+      } catch (error) {
+        host.innerHTML = '<span style="color:var(--red);font-size:12px;">Could not load saved reports. Refresh and try again.</span>';
+        console.warn('Ownership report history unavailable:', error.message);
+      }
+    }
+
+    async function openSavedReport(reportId) {
+      try {
+        const data = await apiRequest(`/ownership/reports/${encodeURIComponent(reportId)}`);
+        const report = data.report;
+        const snapshot = report && report.content;
+        if (!snapshot || !snapshot.result) throw new Error('This saved report is incomplete.');
+        scenarioResult = snapshot.result;
+        renderResults(snapshot.result);
+        document.body.classList.add('report-view-only');
+        document.getElementById('readOnlyReportNotice').style.display = 'block';
+        document.getElementById('savedReportsCard').style.display = 'block';
+        document.getElementById('paymentLockOverlay').classList.remove('show');
+        document.getElementById('lastUpdated').textContent = new Date(report.created_at).toLocaleString('en-KE');
+        history.replaceState(null, '', `${location.pathname}?viewReport=${encodeURIComponent(reportId)}`);
+        showToast('Saved report opened. No payment was used.', 'success');
+      } catch (error) {
+        showToast(error.message || 'Could not open saved report.', 'error');
+      }
+    }
+
     // ─── CALCULATE ────────────────────────────────────────────────────
-    // Calls the public.calculate_vehicle_ownership(p_payload jsonb) Postgres
-    // function via Supabase RPC. That function is the single source of truth
-    // for the response shape consumed by renderResults() below.
+    // Calculation, paid-session validation, report storage and session
+    // consumption all happen through the authenticated Auto-D backend.
     async function calculateTCO() {
       if (!session) { showToast('⚠️ Please sign in','warning'); return; }
       if (!isUnlocked || sessionConsumed) {
@@ -994,20 +1058,22 @@
       dom.calculateBtn.innerHTML = '<span class="spinner" aria-hidden="true"></span> Calculating…';
       showProgress(30, 'Calling calculate_vehicle_ownership…');
       try {
-        const client = window.__supabase;
-        if (!client) throw new Error('Supabase not initialized');
-        const { data, error } = await client.rpc(CONFIG.RPC_FUNCTION, { p_payload: payload });
-        if (error) throw new Error(error.message || 'Calculation failed');
-        if (!data) throw new Error('No data returned from calculate_vehicle_ownership');
-        showProgress(80, 'Rendering…');
-        scenarioResult = data;
-        renderResults(data);
-        showProgress(100, 'Done!');
+        const response = await apiRequest('/ownership/calculate', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (!response.success || !response.result) throw new Error('The ownership report was not completed.');
+        showProgress(80, 'Saving your report…');
+        scenarioResult = response.result;
+        renderResults(response.result);
+        sessionConsumed = true;
+        isUnlocked = false;
+        document.getElementById('calculateBtn').disabled = true;
+        showProgress(100, 'Report saved');
         setTimeout(hideProgress, 500);
-        showToast('✅ TCO calculated!','success');
-        // One payment = one report. Lock the calculator and route the person
-        // back to the dashboard to pay for their next session.
-        await consumeSessionAndLock();
+        showToast('Ownership report saved successfully.', 'success');
+        showSessionUsedBanner();
+        await loadSavedReports();
       } catch (err) {
         hideProgress();
         showToast('❌ ' + (err.message || 'Calculation failed'), 'error');
@@ -1136,6 +1202,10 @@
         await signOut(); isUnlocked = false; updateAuthUI(); showToast('Signed out','info'); document.getElementById('makeSelect').disabled = true;
       });
 
+      document.getElementById('savedReportsList').addEventListener('click', event => {
+        const button = event.target.closest('[data-report-id]');
+        if (button) openSavedReport(button.dataset.reportId);
+      });
       dom.btnGoToDashboard.addEventListener('click', redirectToDashboardForPayment);
       dom.btnPayAgain.addEventListener('click', () => {
         if (redirectTimer) clearInterval(redirectTimer);
@@ -1206,8 +1276,14 @@
         await getSession();
         updateAuthUI();
         if (session) {
-          setStatus('info', 'Checking payment status...');
-          await checkUnlockStatus();
+          await loadSavedReports();
+          const requestedReport = new URLSearchParams(location.search).get('viewReport');
+          if (requestedReport) {
+            await openSavedReport(requestedReport);
+          } else {
+            setStatus('info', 'Checking payment status...');
+            await checkUnlockStatus();
+          }
         } else {
           dom.makeSelect.disabled = true;
           setStatus('info','Sign in to continue');
