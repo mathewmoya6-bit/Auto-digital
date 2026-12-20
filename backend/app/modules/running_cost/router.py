@@ -203,6 +203,8 @@ async def calculate_running_cost(
             user_id=current_user["id"],
         )
         return result
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -250,6 +252,8 @@ async def calculate_running_cost_legacy(
         )
         # Return the result directly - the service already includes legacy fields
         return result
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -318,6 +322,8 @@ async def test_running_cost(
             },
             "data": result
         }
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -346,6 +352,8 @@ async def calculate_running_cost_public(
             user_id=0,  # Public user
         )
         return result
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
