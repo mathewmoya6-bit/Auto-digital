@@ -235,24 +235,23 @@ class ValuationEngine:
         trim_matches = [
             c
             for c in candidates
-            if (
-                (c.trim_level or "").strip().lower()
-                == requested_trim
-            )
+            if (c.trim_level or "Base").strip().lower() == requested_trim
         ]
 
-        if trim_matches:
-            return self._closest_year(
-                trim_matches,
-                req.year,
-            )
-
-        if requested_trim and requested_trim not in {"base", "standard", "default"}:
-            available = sorted({(c.trim_level or "").strip() for c in candidates if c.trim_level})
+        if len(trim_matches) > 1:
             raise ValuationEngineError(
-                f"Selected trim '{req.trim}' is not in the CRSP pricing schedule. Available trims: {', '.join(available[:8]) or 'not specified'}.",
+                "More than one CRSP variant has this trim name. Refresh the calculator and select the exact engine/fuel/transmission variant.",
                 status_code=422,
             )
+
+        if len(trim_matches) == 1:
+            return trim_matches[0]
+
+        available = sorted({(c.trim_level or "Base").strip() for c in candidates})
+        raise ValuationEngineError(
+            f"Selected trim '{req.trim}' is not in the CRSP pricing schedule. Available trims: {', '.join(available[:8]) or 'not specified'}.",
+            status_code=422,
+        )
 
         # --------------------------------------------------------------
         # 3. Exact year, any trim
