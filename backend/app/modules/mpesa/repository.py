@@ -86,6 +86,8 @@ class MpesaRepository:
         if str(result_code) == "0":
             update["status"] = "completed"
             update["completed_at"] = now
+        elif str(result_code) == "1032":
+            update["status"] = "cancelled"
         else:
             update["status"] = "failed"
 
@@ -94,7 +96,10 @@ class MpesaRepository:
         # --------------------------------------------------------
 
         if receipt:
-            update["receipt_number"] = receipt
+            # Production payments schema uses mpesa_receipt and
+            # mpesa_receipt_number; receipt_number is not a valid column.
+            update["mpesa_receipt"] = receipt
+            update["mpesa_receipt_number"] = receipt
 
         if amount is not None:
             update["paid_amount"] = amount
