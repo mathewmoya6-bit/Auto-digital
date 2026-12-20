@@ -95,6 +95,7 @@ class RunningCostService:
                 "fuel_prices": {},
                 "maintenance_rates": {},
                 "service_maintenance": [],
+                "mileage_cost_benchmarks": {},
                 "fuel_consumption_defaults": [],
                 "insurance_rates": {},
                 "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
@@ -248,7 +249,7 @@ class RunningCostService:
             try:
                 settings_result = self.supabase.table("settings")\
                     .select("key, value")\
-                    .in_("key", ["engine_settings", "running_cost_rates"])\
+                    .in_("key", ["engine_settings", "running_cost_rates", "mileage_cost_benchmarks"])\
                     .execute()
                 for setting in settings_result.data or []:
                     key = setting.get("key")
@@ -263,6 +264,11 @@ class RunningCostService:
                             config["data_sources"]["tyres"] = "Admin global tyre assumptions"
                     elif key == "running_cost_rates" and isinstance(value, list):
                         config["vehicle_category_rates"] = value
+                    elif key == "mileage_cost_benchmarks" and isinstance(value, dict):
+                        config["mileage_cost_benchmarks"] = value
+                        config["data_sources"]["tyres"] = "Admin-configured Kenyan tyre benchmarks"
+                        config["data_sources"]["insurance"] = "Admin-configured Kenyan insurance benchmarks"
+                        config["data_sources"]["maintenance_and_repairs"] = "Admin-configured Kenyan service benchmarks"
             except Exception as e:
                 logger.warning(f"Could not load Admin running-cost settings: {e}")
 
@@ -325,6 +331,7 @@ class RunningCostService:
             "fuel_prices": self._default_fuel_prices.copy(),
             "maintenance_rates": self._default_maintenance_rates.copy(),
             "service_maintenance": [],
+            "mileage_cost_benchmarks": {},
             "insurance_rates": self._default_insurance_rates.copy(),
             "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
             "depreciation_rates": self._default_depreciation_rates.copy(),
@@ -724,7 +731,24 @@ class RunningCostService:
                 for row in service_rows
             )
 
-        if category_maintenance > 0:
+        benchmarks = config.get("mileage_cost_benchmarks") or {}
+        servicing = benchmarks.get("servicing") or {}
+        service_class_key = "suv_4x4_european" if (
+            category_key == "suv / crossover" or consumption_vehicle_type in ("PICKUP", "COMMERCIAL")
+        ) else "standard_japanese"
+        service_class = next((row for row in servicing.get("classes", []) if row.get("vehicle_class") == service_class_key), None)
+        benchmark_maintenance_rate = 0.0
+        if service_class:
+            midpoint = lambda band: (float((band or {}).get("min") or 0) + float((band or {}).get("max") or 0)) / 2
+            minor_interval = float(servicing.get("minor_interval_km") or 5000)
+            major_interval = (float(servicing.get("major_interval_min_km") or 10000) + float(servicing.get("major_interval_max_km") or 15000)) / 2
+            brake_interval = (float(servicing.get("brake_replacement_interval_min_km") or 25000) + float(servicing.get("brake_replacement_interval_max_km") or 40000)) / 2
+            if minor_interval > 0 and major_interval > 0 and brake_interval > 0:
+                benchmark_maintenance_rate = midpoint(service_class.get("minor")) / minor_interval + midpoint(service_class.get("major")) / major_interval + midpoint(service_class.get("brakes")) / brake_interval
+        if benchmark_maintenance_rate > 0:
+            maintenance_rate = benchmark_maintenance_rate
+            config["data_sources"]["maintenance_and_repairs"] = "Kenyan minor/major service and brake replacement planning benchmarks"
+        elif category_maintenance > 0:
             maintenance_rate = category_maintenance
         elif service_maintenance_rate > 0:
             maintenance_rate = service_maintenance_rate
@@ -736,21 +760,53 @@ class RunningCostService:
         maintenance_cost_trip = maintenance_cost_per_km * request.distance
         logger.info(f"📊 Maintenance per km: {maintenance_cost_per_km}")
 
-        # Tyre cost
-        tyre_cost_per_km = config["tyre_cost_per_set"] / config["tyre_lifespan_km"]
+        # Tyres: class-specific mid-range four-tyre set, fitment and terrain lifespan.
+        tyre_rules = benchmarks.get("tyres") or {}
+        if category_key == "suv / crossover" or consumption_vehicle_type in ("PICKUP", "COMMERCIAL"):
+            tyre_class_key = "suv_4x4_pickup"
+        elif category_key == "sedan / small car" and engine_size_cc <= 1600:
+            tyre_class_key = "small_hatchback_saloon"
+        else:
+            tyre_class_key = "mid_size_saloon_crossover"
+        tyre_class = next((row for row in tyre_rules.get("classes", []) if row.get("vehicle_class") == tyre_class_key), None)
+        tier_key = str(tyre_rules.get("default_tier") or "mid_range")
+        tier = ((tyre_class or {}).get("tiers") or {}).get(tier_key) or {}
+        tyre_per_unit = (float(tier.get("min") or 0) + float(tier.get("max") or 0)) / 2
+        fitment = tyre_rules.get("balancing_alignment_per_set") or {}
+        fitment_cost = (float(fitment.get("min") or 0) + float(fitment.get("max") or 0)) / 2
+        road_key = "rough" if trip_type == "offroad" else "tarmac"
+        life = tyre_rules.get("lifespan_km") or {}
+        tyre_lifespan = (float(life.get(f"{road_key}_min") or 0) + float(life.get(f"{road_key}_max") or 0)) / 2
+        tyre_set_cost = tyre_per_unit * 4 + fitment_cost if tyre_per_unit > 0 else float(config["tyre_cost_per_set"])
+        tyre_lifespan = tyre_lifespan or float(config["tyre_lifespan_km"])
+        tyre_cost_per_km = tyre_set_cost / max(tyre_lifespan, 1)
         tyre_cost_trip = tyre_cost_per_km * request.distance
-        logger.info(f"📊 Tyre cost per km: {tyre_cost_per_km}")
+        if tyre_per_unit > 0:
+            config["data_sources"]["tyres"] = f"Kenyan {tier_key.replace('_', ' ')} tyre benchmark; {road_key} road lifespan midpoint"
 
-        # Insurance cost (using insurance_value instead of purchase_price)
+        # Insurance: annual base premium plus statutory levies and stamp duty.
+        insurance_rules = benchmarks.get("insurance") or {}
+        levies = insurance_rules.get("levies") or {}
+        training_levy_rate = float(levies.get("training_levy_rate") or 0)
+        pcf_rate = float(levies.get("pcf_rate") or 0)
+        stamp_duty = float(levies.get("stamp_duty") or 0)
+        commercial_use = usage_type in ("commercial", "fleet", "taxi") or consumption_vehicle_type in ("PICKUP", "COMMERCIAL")
         insurance_type = str(getattr(request, "insurance_type", "comprehensive") or "comprehensive").strip().lower()
+        minimum_premium = 0.0
         if insurance_type in ("third_party", "third-party", "third party"):
             insurance_type = "third_party"
-            annual_insurance = float(config.get("insurance_fixed_amounts", {}).get("third_party", 7500.0))
+            tpo = insurance_rules.get("third_party_only") or {}
+            annual_base = float(tpo.get("private_annual_min") or config.get("insurance_fixed_amounts", {}).get("third_party", 7500.0))
+            annual_insurance = annual_base + annual_base * (training_levy_rate + pcf_rate) + stamp_duty
             insurance_rate = 0.0
         else:
             insurance_type = "comprehensive"
-            annual_insurance = insured_value * 0.06
-            insurance_rate = 0.06
+            rate_key = "comprehensive_commercial" if commercial_use else "comprehensive_private"
+            rate_rule = insurance_rules.get(rate_key) or {}
+            insurance_rate = float(insurance_rules.get("default_commercial_rate" if commercial_use else "default_private_rate") or (0.055 if commercial_use else 0.045))
+            minimum_premium = float(rate_rule.get("minimum_basic_premium") or 37500)
+            basic_premium = max(insured_value * insurance_rate, minimum_premium)
+            annual_insurance = basic_premium + basic_premium * (training_levy_rate + pcf_rate) + stamp_duty
         insurance_per_km = annual_insurance / max(request.annual_mileage, 1)
         insurance_cost_trip = insurance_per_km * request.distance
         logger.info(f"📊 Insurance rate: {insurance_rate}, annual: {annual_insurance}, per km: {insurance_per_km}")
@@ -868,7 +924,14 @@ class RunningCostService:
             include_maintenance,
             include_depreciation,
             insured_value,
-            insurance_type
+            insurance_type,
+            {
+                "minimum_premium": minimum_premium,
+                "training_levy_rate": training_levy_rate,
+                "pcf_rate": pcf_rate,
+                "stamp_duty": stamp_duty,
+                "annual_insurance": annual_insurance
+            }
         )
 
         # ─── Build response ──────────────────────────────────────────
@@ -987,6 +1050,20 @@ class RunningCostService:
                 "calculated_at": datetime.utcnow().isoformat(),
                 "finance": finance_data,
                 "data_sources": config.get("data_sources", {}),
+                "cost_benchmarks": {
+                    "tyre_class": tyre_class_key,
+                    "tyre_tier": tier_key,
+                    "tyre_set_cost_kes": round(tyre_set_cost, 2),
+                    "tyre_lifespan_km": round(tyre_lifespan, 0),
+                    "road_assumption": road_key,
+                    "annual_insurance_kes": round(annual_insurance, 2),
+                    "insurance_rate": round(insurance_rate, 4),
+                    "service_class": service_class_key,
+                    "maintenance_estimate_per_km": round(maintenance_rate, 2),
+                    "aa_reference": next((row for row in ((benchmarks.get("aa_reference") or {}).get("bands") or []) if float(row.get("engine_cc_min") or 0) <= engine_size_cc <= float(row.get("engine_cc_max") or 0)), None),
+                    "aa_comparison_only": True,
+                    "source_note": benchmarks.get("source_note", "Planning estimates; confirm current supplier and insurer quotes.")
+                },
                 "maintenance_schedule": STANDARD_MAINTENANCE_SCHEDULE,
                 "maintenance_schedule_note": "Generic preventive-maintenance planning baseline; the manufacturer service booklet takes precedence. Maintenance cost remains an estimate based on configured KES/km assumptions until local make/model parts and labour prices are verified.",
                 "assumptions": {
@@ -1110,7 +1187,8 @@ class RunningCostService:
                                   include_maintenance: bool,
                                   include_depreciation: bool,
                                   insured_value: float,
-                                  insurance_type: str = "comprehensive") -> List[Dict[str, Any]]:
+                                  insurance_type: str = "comprehensive",
+                                  insurance_rules: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
         """Calculate 5-year cost projection"""
         data = []
         current_value = purchase_price
@@ -1128,8 +1206,13 @@ class RunningCostService:
             service_cost = maintenance_rate * annual_mileage * (1 + (age * 0.03)) * driving_factor
             tyre_cost = tyre_cost_per_km * annual_mileage
             
-            # Apply the approved annual insurance assumption in every projection year.
-            insurance_cost = 7500.0 if insurance_type == "third_party" else insured_value * 0.06
+            # Recalculate insurance on projected value, preserving minimums and levies.
+            insurance_rules = insurance_rules or {}
+            if insurance_type == "third_party":
+                insurance_cost = float(insurance_rules.get("annual_insurance") or 7500.0)
+            else:
+                basic = max(current_value * max(0.0, float(insurance_rate or 0.045)), float(insurance_rules.get("minimum_premium") or 37500.0))
+                insurance_cost = basic * (1 + float(insurance_rules.get("training_levy_rate") or 0) + float(insurance_rules.get("pcf_rate") or 0)) + float(insurance_rules.get("stamp_duty") or 0)
             
             if not include_insurance:
                 insurance_cost = 0
