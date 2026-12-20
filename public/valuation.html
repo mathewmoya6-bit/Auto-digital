@@ -3229,6 +3229,13 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                         // field is usable, and is routed back to the
                         // dashboard to sign in / pay.
                         await this.checkAuth();
+                        // Populate the page timestamp independently of report
+                        // retrieval so a failed archive request never leaves "—".
+                        if (this.ui.elements.lastUpdated) {
+                            this.ui.elements.lastUpdated.textContent = new Date().toLocaleDateString('en-KE', {
+                                year: 'numeric', month: 'short', day: 'numeric'
+                            });
+                        }
                         const savedReportId = new URLSearchParams(window.location.search).get('report');
                         if (savedReportId) {
                             await this.loadSavedReport(savedReportId);
@@ -3241,9 +3248,6 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                         this.ui.updatePhotoSummary(this.state.photos);
 
                         // Update UI
-                        this.ui.elements.lastUpdated.textContent = new Date().toLocaleDateString('en-KE', {
-                            year: 'numeric', month: 'short', day: 'numeric'
-                        });
                         this.ui.elements.footerUrl.textContent = window.location.hostname || 'auto-digital.onrender.com';
 
                         // Override UI event handlers
@@ -3266,16 +3270,38 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                         this.ui.showAccessGate('signin', CONFIG.GATE_REDIRECT_SECONDS);
                         return;
                     }
+
                     const response = await this.api.get(`${CONFIG.ENDPOINTS.REPORTS}/${encodeURIComponent(reportId)}`);
                     const payload = await response.json().catch(() => ({}));
                     if (!response.ok) {
                         const detail = payload.detail;
                         throw new Error(typeof detail === 'string' ? detail : 'Unable to retrieve this saved report.');
                     }
-                    if (payload.report_type !== 'valuation' || !payload.content?.data?.valuation) {
-                        throw new Error('This saved record is not an Instant Vehicle Valuation report.');
+
+                    // The report endpoint may return the row directly or wrap
+                    // it in { report: ... }. Normalize both shapes, and parse
+                    // legacy JSON-string content without losing the archived data.
+                    const report = payload.report || payload.item || payload;
+                    let content = report.content ?? payload.content ?? report.data?.content ?? null;
+                    if (typeof content === 'string') {
+                        try { content = JSON.parse(content); }
+                        catch (_) { throw new Error('The saved valuation report contains unreadable report data.'); }
                     }
-                    const vehicle = payload.content.data.vehicle || {};
+                    if (!content || typeof content !== 'object') {
+                        throw new Error('The saved valuation report has no stored report content.');
+                    }
+
+                    // Current reports store the valuation under content.data;
+                    // tolerate older flat and wrapped response formats too.
+                    const reportData = content.data || content.result?.data || content.result || content;
+                    const reportType = String(report.report_type || payload.report_type || content.report_type || 'valuation').toLowerCase();
+                    const valuation = reportData?.valuation || reportData?.final_market_value || reportData?.final_value;
+                    if (reportType !== 'valuation' || !valuation) {
+                        throw new Error('This saved record is not a completed Instant Vehicle Valuation report.');
+                    }
+
+                    const vehicle = reportData.vehicle || content.vehicle || {};
+                    const crsp = reportData.crsp || content.crsp || {};
                     const formData = {
                         make: vehicle.make || '', model: vehicle.model || '', trim: vehicle.trim || '',
                         year: vehicle.year || '', mileage: vehicle.mileage || 0,
@@ -3284,15 +3310,39 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                         engine_capacity: vehicle.engine_capacity || '',
                         vehicle_type: vehicle.vehicle_type || '',
                         previous_owners: vehicle.previous_owners ?? 1,
-                        crsp_kes: payload.content.data.crsp?.crsp_value || 0,
-                        crsp_id: payload.content.data.crsp?.crsp_id || null
+                        crsp_kes: crsp.crsp_value || crsp.crsp_kes || 0,
+                        crsp_id: crsp.crsp_id || null
                     };
+
+                    // Archived reports are strictly read-only: do not check or
+                    // consume a new payment entitlement and never expose the
+                    // editable calculator behind the saved report.
                     document.body.classList.add('report-view-mode');
                     this.state.hasAccess = false;
                     this.state.credits = 0;
                     this.ui.hideAccessGate();
-                    this.ui.showValuationResult(payload.content, vehicle.registration || 'Not Provided', formData);
-                    this.ui.setStatus('success', `Saved report ${payload.content.data.report?.report_number || ''} — read-only view`);
+
+                    const normalizedContent = content.data
+                        ? content
+                        : { ...content, data: reportData, success: content.success !== false };
+                    this.ui.showValuationResult(normalizedContent, vehicle.registration || 'Not Provided', formData);
+                    this.ui.displayVehicleInfo(
+                        vehicle.make || '', vehicle.model || '', vehicle.trim || '',
+                        {
+                            fuel: vehicle.fuel_type || '—',
+                            transmission: vehicle.transmission || '—',
+                            engine_capacity: vehicle.engine_capacity || '—',
+                            crsp_kes: formData.crsp_kes
+                        }
+                    );
+
+                    const updated = report.created_at || payload.created_at || report.updated_at;
+                    if (this.ui.elements.lastUpdated) {
+                        this.ui.elements.lastUpdated.textContent = updated
+                            ? new Date(updated).toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' })
+                            : new Date().toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
+                    }
+                    this.ui.setStatus('success', `Saved report ${reportData.report?.report_number || report.title || ''} — read-only view`);
                 }
 
                 // ─── ACCESS GATE ORCHESTRATION ─────────────────────────
