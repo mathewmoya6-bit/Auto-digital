@@ -653,6 +653,12 @@
                     <div class="report-section-note">Prepared for planning and budgeting using available Kenyan vehicle, fuel, maintenance, tyre, insurance and depreciation reference data. Estimates and assumptions are disclosed in this report.</div>
                 </section>
 
+                <section class="result-card" id="savedReportArchive" style="display:none;">
+                    <div class="card-title">🗂️ Your Saved Mileage Reports <span class="badge" id="savedReportCount">0 reports</span></div>
+                    <p class="report-section-note" style="margin:0 0 12px;">Reports are private to your account. Select any report to reopen it; retrieving a report does not use another payment.</p>
+                    <div id="savedReportList" style="display:grid;gap:8px;"></div>
+                </section>
+
                 <!-- Vehicle Profile -->
                 <div class="result-card">
                     <div class="card-title">📋 Vehicle Profile <span class="badge">Module 1</span></div>
@@ -800,7 +806,8 @@
                 SERVICE_KEY: 'mileage',
                 UNLOCK_STATUS_PATH: '/payments/unlock-status',
                 COMPLETE_CALCULATION_PATH: '/payments/complete-calculation',
-                LATEST_REPORT_PATH: '/payments/mileage-report/latest'
+                LATEST_REPORT_PATH: '/payments/mileage-report/latest',
+                REPORT_HISTORY_PATH: '/payments/mileage-reports'
             };
 
             // ─── STATE ──────────────────────────────────────────────────
@@ -820,6 +827,7 @@
             let sessionConsumed = false;
             let calculationInProgress = false;
             let redirectTimer = null;
+            let savedMileageReports = [];
 
             // ─── DOM REFS ──────────────────────────────────────────────
             const el = {
@@ -1181,6 +1189,7 @@
                     updateAuthUI();
                     const unlocked = await checkUnlockStatus();
                     const restored = await loadLatestSavedReport();
+                    await loadSavedReportArchive();
                     if (unlocked) {
                         showToast('Signed in. Your paid session is ready.', 'success');
                     } else if (restored) {
@@ -2122,6 +2131,98 @@
                 }
             }
 
+            async function loadSavedReportArchive() {
+                if (!isAuthenticated) return [];
+                try {
+                    const token = await getAccessToken();
+                    if (!token) return [];
+                    const response = await fetch(`${CONFIG.API_BASE}${CONFIG.REPORT_HISTORY_PATH}`, {
+                        headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${token}` },
+                        signal: AbortSignal.timeout(15000)
+                    });
+                    if (!response.ok) throw new Error(`Report archive request failed (HTTP ${response.status})`);
+                    const payload = await response.json();
+                    savedMileageReports = Array.isArray(payload.reports) ? payload.reports : [];
+                    const section = document.getElementById('savedReportArchive');
+                    const list = document.getElementById('savedReportList');
+                    const count = document.getElementById('savedReportCount');
+                    if (!section || !list) return savedMileageReports;
+                    list.replaceChildren();
+                    if (!savedMileageReports.length) {
+                        section.style.display = 'none';
+                        return [];
+                    }
+                    section.style.display = 'block';
+                    if (count) count.textContent = `${savedMileageReports.length} saved report${savedMileageReports.length === 1 ? '' : 's'}`;
+                    savedMileageReports.forEach((entry, index) => {
+                        const report = entry.report || {};
+                        const vehicle = entry.vehicle || {};
+                        const name = [vehicle.make, vehicle.model, vehicle.trim_level].filter(Boolean).join(' ') || `Vehicle record #${report.engine_capacity_id || '—'}`;
+                        const date = report.calculated_at ? new Date(report.calculated_at).toLocaleString('en-KE',{day:'2-digit',month:'short',year:'numeric'}) : 'Date unavailable';
+                        const item = document.createElement('div');
+                        item.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:8px;background:#0a0c15;';
+                        const details = document.createElement('div');
+                        details.innerHTML = `<strong style="color:var(--text-primary);">${escapeHTML(name)}</strong><div style="font-size:10px;color:var(--text-muted);margin-top:4px;">ADK-${new Date(report.calculated_at).getFullYear()}-${String(report.id).padStart(6,'0')} · ${escapeHTML(date)} · KES ${escapeHTML(formatCurrency(report.total_cost_per_km || 0))}/km</div>`;
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'banner-btn';
+                        button.textContent = 'View report';
+                        button.addEventListener('click', () => displaySavedMileageReport(index));
+                        item.append(details, button);
+                        list.append(item);
+                    });
+                    return savedMileageReports;
+                } catch (error) {
+                    console.error('Could not load mileage report archive:', error);
+                    setStatus('warning', 'Your latest report may be available, but the full report archive could not be loaded. Please refresh and try again.');
+                    return [];
+                }
+            }
+
+            function displaySavedMileageReport(index) {
+                const entry = savedMileageReports[index];
+                if (!entry || !entry.report) return;
+                const report = entry.report;
+                const vehicle = entry.vehicle || {};
+                const snapshot = report.report_data;
+                const reference = `ADK-${new Date(report.calculated_at).getFullYear()}-${String(report.id).padStart(6,'0')}`;
+                const dateText = new Date(report.calculated_at).toLocaleString('en-KE',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+                const field = (id, value) => { const node = document.getElementById(id); if (node) node.textContent = value; };
+                field('reportReference', reference);
+                field('reportGeneratedAt', dateText);
+                if (snapshot?.result && snapshot?.variant) {
+                    currentVariantData = snapshot.variant;
+                    currentBasePrice = Number(snapshot.variant.crsp_kes || report.crsp_kes || 0);
+                    hasCRSP = currentBasePrice > 0;
+                    if (snapshot.distance) el.distanceInput.value = snapshot.distance;
+                    if (snapshot.annualKm) el.annualKmInput.value = snapshot.annualKm;
+                    if (snapshot.fuelPrice !== null && snapshot.fuelPrice !== undefined) el.fuelPriceInput.value = snapshot.fuelPrice;
+                    renderResults(snapshot.result, snapshot.variant);
+                    field('reportReference', reference);
+                    field('reportGeneratedAt', dateText);
+                    setStatus('success', `Saved report ${reference} opened. Viewing a report does not consume a payment.`);
+                } else {
+                    const name = [vehicle.make, vehicle.model, vehicle.trim_level].filter(Boolean).join(' ') || 'Vehicle details unavailable';
+                    field('reportVehicleName', name);
+                    field('reportFuel', vehicle.fuel || '—');
+                    field('reportEngine', vehicle.engine_capacity_cc || vehicle.engine_capacity || '—');
+                    field('reportTransmission', vehicle.transmission || '—');
+                    field('reportDistance', 'Not stored in this older report');
+                    field('reportAnnualUsage', `${formatNumber(report.annual_mileage || 0)} km`);
+                    field('reportPerKm', `KES ${formatCurrency(report.total_cost_per_km || 0)}`);
+                    field('reportTotalCost', 'Not stored');
+                    field('reportAnnualCost', `KES ${formatCurrency(report.annual_cost || 0)}`);
+                    const summary = document.getElementById('savedReportSummary') || document.createElement('div');
+                    summary.id = 'savedReportSummary';
+                    summary.className = 'result-card';
+                    summary.innerHTML = `<div class="card-title">📄 Archived report ${escapeHTML(reference)} <span class="badge">Legacy summary</span></div><div class="cost-grid"><div class="cost-item"><span class="label">Cost per km</span><span class="value">KES ${escapeHTML(formatCurrency(report.total_cost_per_km || 0))}</span></div><div class="cost-item"><span class="label">Annual cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.annual_cost || 0))}</span></div><div class="cost-item"><span class="label">Monthly cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.monthly_cost || 0))}</span></div><div class="cost-item"><span class="label">Annual mileage</span><span class="value">${escapeHTML(formatNumber(report.annual_mileage || 0))} km</span></div></div><p class="report-section-note">This historical record predates full report snapshots. These figures are the original saved values; missing detail cannot be reconstructed reliably.</p>`;
+                    const hero = document.getElementById('professionalReportHeader');
+                    if (hero && summary.parentElement !== el.resultsPanel) el.resultsPanel.insertBefore(summary, hero.nextSibling);
+                    setStatus('success', `Archived summary ${reference} opened. This older report did not save a full calculation snapshot.`);
+                }
+                document.getElementById('professionalReportHeader')?.scrollIntoView({behavior:'smooth',block:'start'});
+            }
+
             // ─── RENDER RESULTS ─────────────────────────────────────────
             function renderResults(result, variant) {
                 if (!result) return;
@@ -2628,6 +2729,7 @@
                     el.loadingStatus.textContent = 'Checking payment status...';
                     await checkUnlockStatus();
                     await loadLatestSavedReport();
+                    await loadSavedReportArchive();
                     el.loadingStatus.textContent = 'Loading routes...';
                     await loadRoutes();
                     renderRouteChips();
