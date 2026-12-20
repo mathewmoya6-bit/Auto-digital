@@ -220,7 +220,7 @@ async def calculate_valuation(
 
     try:
 
-        result = engine.calculate(payload)
+        result = engine.calculate(payload, user_id=str(current_user["id"]))
 
         if result is None:
             logger.error(
