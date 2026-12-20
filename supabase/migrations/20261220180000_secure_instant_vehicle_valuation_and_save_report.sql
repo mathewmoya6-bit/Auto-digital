@@ -3,6 +3,12 @@
 -- locks and consumes one active entitlement, calculates the valuation,
 -- and stores a customer-owned report. Any failure rolls back all changes.
 
+DROP FUNCTION IF EXISTS public.calculate_paid_vehicle_valuation(
+    uuid, bigint, integer, integer, character varying, character varying,
+    character varying, character varying, numeric, character varying,
+    character varying, character varying, character varying, character varying
+);
+
 CREATE OR REPLACE FUNCTION public.calculate_paid_vehicle_valuation(
     p_user_id uuid,
     p_vehicle_crsp_id bigint,
@@ -247,14 +253,14 @@ $function$;
 REVOKE ALL ON FUNCTION public.calculate_paid_vehicle_valuation(
     uuid, bigint, integer, integer, character varying, character varying,
     character varying, character varying, numeric, character varying,
-    character varying, character varying, character varying, character varying,
+    character varying, character varying, character varying,
     integer, character varying
 ) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.calculate_paid_vehicle_valuation(
     uuid, bigint, integer, integer, character varying, character varying,
     character varying, character varying, numeric, character varying,
-    character varying, character varying, character varying, character varying,
+    character varying, character varying, character varying,
     integer, character varying
 ) TO service_role;
 
