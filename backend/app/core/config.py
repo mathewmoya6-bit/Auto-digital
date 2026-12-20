@@ -5,6 +5,7 @@
 
 import json
 import secrets
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from datetime import timedelta
 from typing import List, Optional
 
@@ -353,7 +354,13 @@ class Settings(BaseSettings):
         """
         Return the STK callback URL.
         """
-        return self.MPESA_CALLBACK_URL.rstrip("/")
+        callback_url = self.MPESA_CALLBACK_URL.rstrip("/")
+        if not self.MPESA_CALLBACK_SECRET:
+            raise ValueError("MPESA_CALLBACK_SECRET must be configured for production callbacks")
+        parts = urlsplit(callback_url)
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        query["callback_token"] = self.MPESA_CALLBACK_SECRET
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
     def get_service_access_expiry(self) -> timedelta:
         """
