@@ -775,7 +775,18 @@ async def get_latest_mileage_report(
         .execute()
     )
     rows = result.data or []
-    return {"report": rows[0] if rows else None}
+    if not rows:
+        return {"report": None, "vehicle": None}
+
+    report = rows[0]
+    vehicle_result = (
+        mpesa_service.supabase.table("vehicle_crsp")
+        .select("crsp_id,make,model,trim_level,engine_capacity,engine_capacity_cc,fuel,transmission,body_type,crsp_kes")
+        .eq("crsp_id", report["engine_capacity_id"])
+        .maybe_single()
+        .execute()
+    )
+    return {"report": report, "vehicle": vehicle_result.data if vehicle_result else None}
 
 
 @router.post("/payments/complete-calculation")
