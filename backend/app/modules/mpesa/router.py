@@ -300,10 +300,11 @@ async def mpesa_callback(
             },
         )
 
-    callback = body.get("Body", {}).get("stkCallback")
+    body_section = body.get("Body") if isinstance(body, dict) else None
+    callback = body_section.get("stkCallback") if isinstance(body_section, dict) else None
 
-    if callback is None:
-        logger.warning("Missing stkCallback")
+    if callback is None or not isinstance(callback, dict):
+        logger.warning("Missing or malformed stkCallback")
         return JSONResponse(
             status_code=200,
             content={
