@@ -71,6 +71,26 @@ async def get_report_history(
 
 
 @router.get(
+    "/{report_id}",
+    summary="Retrieve a saved customer report",
+)
+async def get_saved_report(
+    report_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        return await report_service.get_report(
+            report_id=report_id,
+            user_id=current_user["id"],
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Report not found.",
+        ) from e
+
+
+@router.get(
     "/download/{report_id}",
     summary="Download Report",
 )
