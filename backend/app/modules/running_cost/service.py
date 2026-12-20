@@ -94,6 +94,7 @@ class RunningCostService:
             config = {
                 "fuel_prices": {},
                 "maintenance_rates": {},
+                "service_maintenance": [],
                 "fuel_consumption_defaults": [],
                 "insurance_rates": {},
                 "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
@@ -150,9 +151,17 @@ class RunningCostService:
 
             # The mileage_rates table is a reimbursement tariff, not a
             # maintenance-cost table. Do not use it as a running-cost input.
-            # maintenance_defaults is currently empty, so clearly labelled
-            # maintenance estimates remain in force until approved cost data
-            # is configured through Admin.
+            # Use the separate local service_maintenance estimates where a
+            # matching vehicle class exists; keep their provenance explicit.
+            try:
+                maintenance_result = (
+                    self.supabase.table("service_maintenance")
+                    .select("vehicle_type, service_type, interval_km, cost_average")
+                    .execute()
+                )
+                config["service_maintenance"] = maintenance_result.data or []
+            except Exception as e:
+                logger.warning("Could not load local service-maintenance estimates: %s", e)
 
             # ─── Load insurance rates (production schema) ────────────
             # insurance_rates stores base_rate, not rate/active. Rows are
@@ -315,6 +324,7 @@ class RunningCostService:
         return {
             "fuel_prices": self._default_fuel_prices.copy(),
             "maintenance_rates": self._default_maintenance_rates.copy(),
+            "service_maintenance": [],
             "insurance_rates": self._default_insurance_rates.copy(),
             "insurance_fixed_amounts": self._default_insurance_fixed_amounts.copy(),
             "depreciation_rates": self._default_depreciation_rates.copy(),
@@ -689,9 +699,38 @@ class RunningCostService:
         fuel_cost_trip = fuel_cost_per_km * request.distance
         logger.info(f"📊 Fuel cost per km: {fuel_cost_per_km}, trip: {fuel_cost_trip}")
 
-        # Maintenance cost
+        # Maintenance cost. Prefer an Admin category rate, then derive a
+        # class-specific KES/km estimate from the existing minor/major service
+        # schedule, and finally use the broad fuel-type estimate.
         category_maintenance = float((category_rate or {}).get("maintenance_per_km") or 0)
-        maintenance_rate = category_maintenance if category_maintenance > 0 else config["maintenance_rates"].get(fuel_type, 2.50)
+        maintenance_vehicle_key = None
+        if fuel_type == "electric":
+            maintenance_vehicle_key = "electric_vehicle"
+        elif fuel_type == "diesel" and category_key == "suv / crossover":
+            maintenance_vehicle_key = "diesel_suv"
+        elif fuel_type == "petrol" and category_key == "sedan / small car":
+            maintenance_vehicle_key = "small_petrol_car"
+
+        service_maintenance_rate = 0.0
+        if maintenance_vehicle_key:
+            service_rows = [
+                row for row in config.get("service_maintenance", [])
+                if str(row.get("vehicle_type") or "").strip().lower() == maintenance_vehicle_key
+                and int(row.get("interval_km") or 0) > 0
+                and float(row.get("cost_average") or 0) > 0
+            ]
+            service_maintenance_rate = sum(
+                float(row["cost_average"]) / int(row["interval_km"])
+                for row in service_rows
+            )
+
+        if category_maintenance > 0:
+            maintenance_rate = category_maintenance
+        elif service_maintenance_rate > 0:
+            maintenance_rate = service_maintenance_rate
+            config["data_sources"]["maintenance_and_repairs"] = "Local minor/major service cost estimates (service_maintenance)"
+        else:
+            maintenance_rate = config["maintenance_rates"].get(fuel_type, 2.50)
         age_factor = 1 + (vehicle_age * 0.05)
         maintenance_cost_per_km = maintenance_rate * age_factor * driving_factor
         maintenance_cost_trip = maintenance_cost_per_km * request.distance
