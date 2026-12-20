@@ -1919,7 +1919,7 @@
                 // unlock for THIS calculator. Must match whatever key the
                 // backend and dashboard.html use for the instant valuation
                 // service (rename here if it differs, e.g. 'valuation').
-                SERVICE_KEY: 'instant_value',
+                SERVICE_KEY: 'valuation',
                 DASHBOARD_URL: '/dashboard.html',
                 REDIRECT_SECONDS: 10,
                 GATE_REDIRECT_SECONDS: 6,
@@ -3447,7 +3447,11 @@
 
                     while (true) {
                         let query = this.supabase.from(CONFIG.VIEW_NAME).select(select);
-                        if (filter) query = query.eq(filter.column, filter.value);
+                        if (Array.isArray(filter)) {
+                            filter.forEach(item => { query = query.eq(item.column, item.value); });
+                        } else if (filter) {
+                            query = query.eq(filter.column, filter.value);
+                        }
                         if (order) query = query.order(order.column, { ascending: order.ascending !== false });
                         query = query.range(from, from + PAGE_SIZE - 1);
 
@@ -3535,22 +3539,16 @@
 
                 async loadYears(modelName) {
                     try {
-                        this.ui.setStatus('info', 'Loading years...');
-                        const data = await this.queryCRSPView(
-                            'manufacture_year, crsp_year',
-                            { column: 'model', value: modelName },
-                            { column: 'manufacture_year', ascending: false }
+                        // CRSP rows contain a reference year, not a true
+                        // manufacture year. Manufacture year is a customer
+                        // input used by depreciation, so do not infer it from
+                        // the view's generated year series.
+                        this.ui.setStatus('info', 'Preparing manufacture years...');
+                        const currentYear = new Date().getFullYear();
+                        const years = Array.from(
+                            { length: currentYear - 1989 },
+                            (_, index) => currentYear - index
                         );
-
-                        const unique = {};
-                        data.forEach(item => {
-                            const year = item.manufacture_year || item.crsp_year;
-                            if (year && !unique[year]) {
-                                unique[year] = year;
-                            }
-                        });
-
-                        const years = Object.values(unique).sort((a, b) => b - a);
                         const select = this.ui.elements.yearSelect;
                         if (select) {
                             select.innerHTML = '<option value="">Select Year...</option>';
@@ -3562,7 +3560,7 @@
                             });
                             select.disabled = false;
                         }
-                        this.ui.setStatus('success', `✅ Loaded ${years.length} years`);
+                        this.ui.setStatus('success', 'Select the actual vehicle manufacture year');
                         this.ui.updateFlowStep(3);
                         return years;
                     } catch (error) {
@@ -3575,16 +3573,18 @@
                 async loadTrims(modelName, year) {
                     try {
                         this.ui.setStatus('info', 'Loading trims...');
+                        const selectedMake = this.ui.elements.makeSelect?.value || '';
                         const data = await this.queryCRSPView(
-                            'trim_level, engine_capacity, fuel, transmission, drive_config, crsp_kes, body_type, manufacture_year, crsp_year',
-                            { column: 'model', value: modelName },
+                            'crsp_id, make, model, trim_level, engine_capacity, fuel, transmission, drive_config, crsp_kes, body_type, manufacture_year, crsp_year',
+                            [
+                                { column: 'make', value: selectedMake },
+                                { column: 'model', value: modelName },
+                                { column: 'manufacture_year', value: Number(year) }
+                            ],
                             { column: 'trim_level', ascending: true }
                         );
 
-                        const filtered = data.filter(item => {
-                            const itemYear = item.manufacture_year || item.crsp_year;
-                            return itemYear == year;
-                        });
+                        const filtered = data;
 
                         const unique = {};
                         filtered.forEach(item => {
@@ -3804,34 +3804,14 @@
                         transmission: this.ui.elements.transmissionSelect?.value || 'automatic',
                         vehicle_type: this.ui.elements.vehicleTypeSelect?.value || 'sedan',
                         engine_capacity: selectedTrim.engine_capacity,
-                        crsp_kes: selectedTrim.crsp_kes
+                        crsp_kes: selectedTrim.crsp_kes,
+                        registration: this.ui.elements.registrationInput?.value?.trim() || null
                     };
 
                     this.state.isValuating = true;
-                    this.ui.updateValuateButton(false, '⏳ Confirming payment...');
-
-                    // ── CONSUME THE PAID SESSION FIRST ──────────────────
-                    // This must happen before we ever call the valuation
-                    // endpoint. If it fails (session already used, expired,
-                    // race with another tab, etc.) we stop here — no report
-                    // is generated and no second valuation can ride on the
-                    // same payment.
-                    try {
-                        await this.api.consumeAccess(CONFIG.SERVICE_KEY);
-                    } catch (error) {
-                        this.state.isValuating = false;
-                        this.state.hasAccess = false;
-                        this.ui.showToast('❌ ' + error.message, 'error');
-                        this.ui.setStatus('error', 'Session unavailable: ' + error.message);
-                        await this.refreshAccessGate();
-                        return;
-                    }
-
-                    // Session is now spent — lock the form immediately so a
-                    // second click (or the user editing fields) can't be
-                    // mistaken for another paid attempt while we wait on
-                    // the valuation call itself.
-                    this.state.hasAccess = false;
+                    // Temporarily lock the form while the server processes the
+                    // request. The database consumes the paid session only in
+                    // the same transaction that successfully saves the report.
                     this.ui.lockCalculatorFields();
                     this.ui.updateValuateButton(false, '⏳ Valuating...');
 
@@ -3867,6 +3847,10 @@
                         );
 
                         if (result && result.success !== false && hasValuationData) {
+                            // The backend transaction has saved the report and
+                            // consumed exactly one verified payment session.
+                            this.state.hasAccess = false;
+                            this.ui.lockCalculatorFields();
                             this.ui.showValuationResult(result, registration, formData);
                             this.ui.renderReportPhotos(this.state.photos);
                             const warnEl = this.ui.elements.photoWarningSection;
@@ -3897,7 +3881,14 @@
                     } catch (error) {
                         if (stepsEl) stepsEl.classList.remove('show');
                         this.ui.showToast('❌ Valuation failed: ' + error.message, 'error');
-                        this.ui.setStatus('error', 'Valuation failed: ' + error.message + ' — your session was already used. Contact support if you were not refunded a session.');
+                        // If the database transaction rolled back, the paid
+                        // session remains active and the customer can retry.
+                        // If the response was lost after commit, check saved
+                        // reports before asking the customer to pay again.
+                        const sessionStillAvailable = await this.refreshAccessGate();
+                        this.ui.setStatus('error', sessionStillAvailable
+                            ? 'Valuation failed: ' + error.message + '. Your paid session is still available; please retry.'
+                            : 'Valuation could not be confirmed. Check My Instant Vehicle Valuation Reports before making another payment.');
                     } finally {
                         this.state.isValuating = false;
                     }
