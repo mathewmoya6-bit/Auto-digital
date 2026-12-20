@@ -610,25 +610,36 @@
       rows.forEach(r => { if (r.make_id && r.make) unique.set(String(r.make_id), { id: r.make_id, name: r.make }); });
       return [...unique.values()].sort((a,b) => a.name.localeCompare(b.name));
     }
+    function requireNumericId(value, label) {
+      const id = Number(value);
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`Please select a valid ${label}.`);
+      return id;
+    }
+
     async function loadModels(makeId) {
+      const validMakeId = requireNumericId(makeId, 'vehicle make');
       const rows = await queryTablePages('vehicle_crsp', 'model_id,model',
-        [['make_id', Number(makeId)], ['crsp_status', 'AVAILABLE']], { column: 'model' });
+        [['make_id', validMakeId], ['crsp_status', 'AVAILABLE']], { column: 'model' });
       const unique = new Map();
       rows.forEach(r => { if (r.model_id && r.model) unique.set(String(r.model_id), { id: r.model_id, name: r.model }); });
       return [...unique.values()].sort((a,b) => a.name.localeCompare(b.name));
     }
     async function loadYears(modelId) {
+      // Reject blank or non-numeric model IDs before PostgREST can send NaN
+      // to the integer model_id column.
+      const validModelId = requireNumericId(modelId, 'vehicle model');
       // The CRSP import contains reference year 2025, not vehicle manufacture
       // years. Show only the actual reference year rather than fabricated years.
       const rows = await queryTablePages('vehicle_crsp', 'crsp_reference_year',
-        [['model_id', Number(modelId)], ['crsp_status', 'AVAILABLE']],
+        [['model_id', validModelId], ['crsp_status', 'AVAILABLE']],
         { column: 'crsp_reference_year', ascending: false });
       return [...new Set(rows.map(r => Number(r.crsp_reference_year)).filter(Boolean))].sort((a,b) => b-a);
     }
     async function loadTrims(modelId) {
+      const validModelId = requireNumericId(modelId, 'vehicle model');
       const rows = await queryTablePages('vehicle_crsp',
         'crsp_id, trim_level, engine_capacity, engine_capacity_cc, fuel, transmission, drive_config, crsp_kes, body_type, make, model',
-        [['model_id', Number(modelId)], ['crsp_status', 'AVAILABLE']],
+        [['model_id', validModelId], ['crsp_status', 'AVAILABLE']],
         { column: 'trim_level', ascending: true });
       const map = {};
       rows.forEach(r => {
@@ -831,7 +842,7 @@
         if (!models.length) { sel.innerHTML = '<option value="">No models</option>'; return; }
         models.forEach(m => {
           const o = document.createElement('option');
-          o.value = m.name; o.textContent = m.name;
+          o.value = String(m.id); o.textContent = m.name;
           sel.appendChild(o);
         });
         sel.disabled = false;
