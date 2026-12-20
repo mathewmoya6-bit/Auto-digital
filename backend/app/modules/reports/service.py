@@ -223,6 +223,24 @@ class ReportService:
 
         return report
 
+    async def get_report(
+        self,
+        report_id: str,
+        user_id: str,
+    ) -> Dict[str, Any]:
+        """Return one saved report only to its owning customer."""
+        response = (
+            self.supabase.table("reports")
+            .select("id,payment_id,service_id,report_type,title,content,status,created_at")
+            .eq("id", report_id)
+            .eq("user_id", user_id)
+            .maybe_single()
+            .execute()
+        )
+        if not response or not response.data:
+            raise NotFoundException("Report not found.")
+        return response.data
+
     async def get_report_history(
         self,
         user_id: str,
