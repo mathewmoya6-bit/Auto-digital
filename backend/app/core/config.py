@@ -294,20 +294,29 @@ class Settings(BaseSettings):
         origins = self.BACKEND_CORS_ORIGINS
 
         if isinstance(origins, list):
-            return origins
+            parsed_origins = list(origins)
+        else:
+            try:
+                parsed = json.loads(origins)
+                parsed_origins = parsed if isinstance(parsed, list) else []
+            except Exception:
+                parsed_origins = [
+                    origin.strip()
+                    for origin in str(origins or "").split(",")
+                    if origin.strip()
+                ]
 
-        try:
-            parsed = json.loads(origins)
-            if isinstance(parsed, list):
-                return parsed
-        except Exception:
-            pass
-
-        return [
-            origin.strip()
-            for origin in origins.split(",")
-            if origin.strip()
+        # Explicit production frontends. Keep any additional origins supplied
+        # through BACKEND_CORS_ORIGINS, while ensuring the live calculator can
+        # complete authenticated browser preflight requests.
+        trusted_production_origins = [
+            "https://auto-d.meipressgroup.com",
+            "https://auto-digital.vercel.app",
         ]
+        return list(dict.fromkeys(
+            [str(origin).strip().rstrip("/") for origin in parsed_origins if str(origin).strip()]
+            + trusted_production_origins
+        ))
 
     def get_cors_methods(self) -> List[str]:
         """Return allowed CORS methods."""
