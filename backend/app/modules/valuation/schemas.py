@@ -167,6 +167,9 @@ class VehicleOut(BaseModel):
     fuel_type: Optional[str] = None
     transmission: Optional[str] = None
     engine_capacity: Optional[str] = None
+    vehicle_type: Optional[str] = None
+    previous_owners: Optional[int] = None
+    registration: Optional[str] = None
 
 
 # =====================================================================
