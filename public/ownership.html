@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto-D Kenya · TCO Calculator</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23eab308' rx='20'/%3E%3Ctext x='50' y='72' font-size='60' text-anchor='middle' fill='%23000'%3E🚗%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --amber: #eab308; --amber-dark: #ca8a04; --green: #22c55e; --blue: #3b82f6;
+      --red: #ef4444; --purple: #a855f7; --cyan: #06b6d4; --pink: #ec4899; --orange: #f97316;
+      --bg: #0a0c15; --bg-panel: #111827; --bg-card: #1a1a2e;
+      --text-primary: #f8fafc; --text-secondary: #cbd5e1; --text-muted: #64748b;
+      --border: rgba(255,255,255,0.06); --focus-ring: #7dd3fc;
+      --font-heading: 'Space Grotesk', sans-serif; --font-body: 'Inter', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --radius: 12px; --shadow: 0 8px 40px rgba(0,0,0,0.5); --transition: all 0.3s ease;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: var(--font-body); background: var(--bg); color: var(--text-primary); min-height: 100vh; line-height: 1.6; }
+    .wrap { max-width: 1440px; margin: 0 auto; padding: 24px 32px 60px; }
+    .report-header { background: linear-gradient(135deg, var(--bg-panel), var(--bg)); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px 32px; margin-bottom: 28px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:16px; position:relative; overflow:hidden; }
+    .header-left .badge { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--amber); background: rgba(234,179,8,0.12); padding: 4px 14px; border-radius: 20px; display: inline-block; margin-bottom: 8px; border: 1px solid rgba(234,179,8,0.15); }
+    .header-left h1 { font-family: var(--font-heading); font-size: 30px; font-weight: 700; }
+    .header-left h1 span { color: var(--amber); }
+    .header-left .subtitle { font-size: 14px; color: var(--text-secondary); margin-top: 4px; }
+    .header-right { text-align: right; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); line-height: 1.9; }
+    .header-right .version span { color: var(--amber); }
+    .auth-status { font-size: 10px; padding: 2px 12px; border-radius: 12px; display: inline-block; }
+    .auth-status.authenticated { background: rgba(34,197,94,0.15); color: #22c55e; }
+    .auth-status.unauthenticated { background: rgba(239,68,68,0.15); color: #ef4444; }
+    .dashboard-link { display: inline-flex; align-items: center; gap: 8px; padding: 8px 18px; background: rgba(234,179,8,0.12); border: 1px solid rgba(234,179,8,0.2); border-radius: 8px; color: var(--amber); font-size: 13px; font-weight: 600; text-decoration: none; margin-top: 8px; }
+    .main-grid { display: grid; grid-template-columns: 460px 1fr; gap: 28px; }
+    @media (max-width: 1024px) { .main-grid { grid-template-columns: 1fr; } }
+    .calculator-panel { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; box-shadow: var(--shadow); height: fit-content; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; }
+    .panel-label { font-family: var(--font-heading); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--amber); display: flex; align-items: center; gap: 10px; margin-bottom: 12px; margin-top: 18px; }
+    .panel-label:first-of-type { margin-top: 0; }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 9px; color: var(--text-secondary); margin-bottom: 3px; font-family: var(--font-mono); text-transform: uppercase; }
+    .form-group select, .form-group input[type="number"], .form-group input[type="text"], .form-group input[type="password"] { width: 100%; background: var(--bg); color: var(--text-primary); border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; font-size: 12px; font-weight: 500; }
+    .form-group select:disabled, .form-group input:disabled { opacity: 0.5; cursor: not-allowed; }
+    .form-group select.invalid, .form-group input.invalid { border-color: var(--red); }
+    .form-group input[type="range"] { width: 100%; accent-color: var(--amber); }
+    .range-value { color: var(--amber); font-weight: 600; font-size: 12px; font-family: var(--font-mono); float: right; }
+    .helper-text { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+    .toggle-group { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+    .toggle-btn { flex: 1; min-width: 60px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); color: var(--text-muted); font-size: 10px; font-weight: 600; padding: 6px 8px; border-radius: 6px; cursor: pointer; text-align: center; }
+    .toggle-btn.active { background: rgba(234,179,8,0.12); border-color: rgba(234,179,8,0.4); color: var(--amber); }
+    .purchase-type-group { display: flex; gap: 6px; margin-top: 4px; }
+    .purchase-type-btn { flex: 1; padding: 8px 12px; border: 2px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; text-align: center; }
+    .purchase-type-btn.active { border-color: var(--amber); background: rgba(234,179,8,0.08); color: var(--amber); }
+    .purchase-type-btn .sub { font-size: 9px; color: var(--text-muted); display: block; font-weight: 400; }
+    .fuel-type-group { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+    .fuel-type-btn { padding: 4px 12px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-muted); font-size: 10px; font-weight: 600; cursor: pointer; }
+    .fuel-type-btn.active { background: rgba(234,179,8,0.12); border-color: rgba(234,179,8,0.4); color: var(--amber); }
+    .fuel-type-btn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+    .dot.petrol { background: var(--amber); } .dot.diesel { background: var(--green); } .dot.hybrid { background: var(--cyan); } .dot.lpg { background: var(--orange); } .dot.electric { background: var(--purple); }
+    .calc-btn { width: 100%; padding: 12px 16px; background: var(--amber); color: #0a0c10; border: none; border-radius: 6px; font-family: var(--font-heading); font-size: 13px; font-weight: 700; cursor: pointer; margin-top: 8px; }
+    .calc-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .calc-btn .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(0,0,0,0.1); border-top: 2px solid #0a0c10; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 8px; vertical-align: middle; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .status-message { padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; font-size: 12px; display: flex; align-items: center; gap: 10px; }
+    .status-message.error { background: rgba(239,68,68,0.12); color: #ef4444; }
+    .status-message.success { background: rgba(34,197,94,0.12); color: #22c55e; }
+    .status-message.info { background: rgba(59,130,246,0.12); color: #3b82f6; }
+    .status-message.warning { background: rgba(234,179,8,0.12); color: var(--amber); }
+    .progress-container { display: none; margin: 8px 0 12px; padding: 6px 12px 10px; background: rgba(255,255,255,0.02); border-radius: 8px; border: 1px solid var(--border); }
+    .progress-container.show { display: block; }
+    .progress-bar-track { width: 100%; height: 4px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; }
+    .progress-fill { height: 100%; background: var(--amber); border-radius: 4px; transition: width 0.5s ease; width: 0%; }
+    .progress-text { font-size: 10px; color: var(--text-muted); margin-top: 4px; display: flex; justify-content: space-between; }
+    .crsp-info { background: var(--bg); border: 1px solid rgba(6,182,212,0.2); border-radius: 8px; padding: 12px 16px; margin: 12px 0; display: none; }
+    .crsp-info.show { display: block; }
+    .crsp-info h4 { font-size: 10px; color: var(--cyan); font-family: var(--font-mono); margin-bottom: 6px; }
+    .crsp-info .row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 11px; color: var(--text-secondary); border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .crsp-info .row .value { font-weight: 600; color: var(--cyan); font-family: var(--font-mono); font-size: 10px; }
+    .crsp-info .row .value.crsp-found { color: var(--green); }
+    .disclaimer { font-size: 10px; color: var(--text-muted); margin-top: 12px; padding: 8px 12px; border-top: 1px solid var(--border); line-height: 1.6; }
+    .disclaimer strong { color: var(--amber); }
+    .result-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 22px; margin-bottom: 16px; }
+    .result-card .card-title { font-family: var(--font-heading); font-size: 13px; font-weight: 600; color: var(--amber); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .result-card .card-title .badge { font-size: 8px; color: var(--text-muted); background: var(--bg); padding: 2px 10px; border-radius: 12px; font-family: var(--font-mono); }
+    .stats-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+    @media (max-width:700px) { .stats-grid { grid-template-columns:1fr 1fr; } }
+    .stat-card { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
+    .stat-card .label { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); text-transform: uppercase; }
+    .stat-card .num { font-family: var(--font-heading); font-size: 20px; font-weight: 700; margin-top: 2px; word-break: break-word; }
+    .stat-card .num.amber { color: var(--amber); } .stat-card .num.green { color: var(--green); } .stat-card .num.blue { color: var(--blue); }
+    .stat-card .num.purple { color: var(--purple); } .stat-card .num.red { color: var(--red); } .stat-card .num.cyan { color: var(--cyan); } .stat-card .num.orange { color: var(--orange); }
+    #vehicleLabel { font-family: var(--font-heading); font-size: 16px; font-weight: 600; }
+    .vehicle-specs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 11px; color: var(--text-muted); }
+    .vehicle-specs .pill { background: rgba(255,255,255,0.05); padding: 2px 10px; border-radius: 12px; border: 1px solid var(--border); }
+    .vehicle-specs .pill.highlight { border-color: var(--amber); color: var(--amber); }
+    #componentsList { font-size: 12px; color: var(--text-secondary); }
+    #componentsList .comp-item { padding: 4px 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px; }
+    #componentsList .comp-amount { color: var(--amber); font-weight: 600; }
+    #componentsList .comp-percent { color: var(--text-muted); font-size: 11px; }
+    #componentsList .comp-bar { width: 100%; height: 3px; background: var(--border); border-radius: 2px; margin-top: 2px; overflow: hidden; }
+    #componentsList .comp-bar .fill { height: 100%; border-radius: 2px; }
+    .projection-year { display: grid; grid-template-columns: 80px 1fr 100px; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+    .projection-year .year-label { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); font-weight: 600; }
+    .projection-year .bar-container { position: relative; height: 20px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+    .projection-year .bar-container .bar { height: 100%; border-radius: 4px; min-width: 2px; position: absolute; bottom: 0; }
+    .bar-total { background: linear-gradient(90deg, var(--amber), var(--amber-dark)); }
+    .bar-running { background: linear-gradient(90deg, var(--blue), var(--cyan)); }
+    .bar-depreciation { background: linear-gradient(90deg, var(--red), var(--pink)); }
+    .bar-insurance { background: linear-gradient(90deg, var(--purple), #8b5cf6); }
+    .bar-loan { background: linear-gradient(90deg, var(--green), #4ade80); }
+    .projection-year .amount { font-family: var(--font-mono); font-size: 12px; font-weight: 600; text-align: right; }
+    .projection-legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0 8px; padding: 8px 12px; background: var(--bg); border-radius: 6px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-muted); }
+    .legend-item .dot { width: 10px; height: 10px; border-radius: 3px; }
+    .action-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .action-btn { padding: 8px 16px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+    .action-btn.primary { border-color: var(--amber); color: var(--amber); }
+    .toast { position: fixed; bottom: 24px; right: 24px; padding: 12px 20px; border-radius: 8px; z-index: 9999; font-weight: 500; max-width: 420px; font-size: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.4); }
+    .toast-success { background: var(--green); color: #000; } .toast-error { background: var(--red); color: #fff; }
+    .toast-info { background: var(--blue); color: #fff; } .toast-warning { background: var(--amber); color: #000; }
+    .loading-overlay { display: none; position: fixed; inset: 0; background: rgba(10,12,21,0.92); z-index: 99999; justify-content: center; align-items: center; flex-direction: column; gap: 20px; }
+    .loading-overlay.active { display: flex; }
+    .loading-overlay .spinner-large { width: 48px; height: 48px; border: 4px solid rgba(234,179,8,0.2); border-top: 4px solid var(--amber); border-radius: 50%; animation: spin 1s linear infinite; }
+    .loading-overlay .loading-text { color: var(--amber); font-family: var(--font-heading); font-size: 16px; font-weight: 600; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+    .auto-d-badge { display: inline-block; background: rgba(234,179,8,0.15); color: var(--amber); font-family: var(--font-mono); font-size: 8px; padding: 2px 8px; border-radius: 10px; border: 1px solid rgba(234,179,8,0.2); margin-left: 6px; }
+
+    /* ─── Payment Lock Overlay ───────────────────────────────── */
+    .payment-lock-overlay {
+      display: none; position: absolute; inset: 0; z-index: 60;
+      background: rgba(10,12,21,0.97); border-radius: var(--radius);
+      flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; gap: 12px; padding: 32px 24px;
+    }
+    .payment-lock-overlay.show { display: flex; }
+    .payment-lock-overlay .lock-icon { font-size: 40px; }
+    .payment-lock-overlay .lock-title { font-family: var(--font-heading); font-size: 17px; font-weight: 700; color: var(--amber); }
+    .payment-lock-overlay .lock-text { font-size: 12px; color: var(--text-secondary); max-width: 280px; line-height: 1.5; }
+    .payment-lock-overlay .lock-btn { padding: 10px 24px; background: var(--amber); color: #0a0c10; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; font-family: var(--font-heading); font-size: 13px; }
+    .payment-lock-overlay .lock-btn:hover { background: var(--amber-dark); }
+
+    /* ─── Session-used banner ────────────────────────────────── */
+    .session-used-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: rgba(234,179,8,0.1); border: 1px solid rgba(234,179,8,0.3); border-radius: 10px;
+      padding: 14px 18px; font-size: 12px; color: var(--text-secondary); margin-bottom: 16px;
+    }
+    .session-used-banner strong { color: var(--amber); }
+    .session-used-banner .banner-btn { padding: 8px 16px; background: var(--amber); color: #0a0c10; border: none; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 11px; white-space: nowrap; }
+
+    /* ─── Watermark ───────────────────────────────────────────── */
+    .watermark-overlay {
+      position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; opacity: 0.07;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }
+    .watermark-overlay .wm-row { display: flex; white-space: nowrap; transform: rotate(-28deg); margin: 34px -120px; }
+    .watermark-overlay .wm-text { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--amber); letter-spacing: 0.08em; margin-right: 50px; text-transform: uppercase; }
+    #resultsPanel { position: relative; }
+
+    @media (max-width:768px) { .wrap { padding: 16px 12px 40px; } .report-header { flex-direction: column; } .header-right { text-align: left; width:100%; } .stats-grid { grid-template-columns: 1fr 1fr; } .action-bar { flex-direction: column; } .action-btn { justify-content: center; } }
+    @media print {
+      .calculator-panel, .dashboard-link, .loading-overlay, .action-bar, .session-used-banner { display: none !important; }
+      .watermark-overlay { opacity: 0.13 !important; }
+      .watermark-overlay .wm-text { color: #b8860b !important; }
+    }
+    body.report-view-only .calculator-panel { display:none !important; }
+    body.report-view-only .main-grid { grid-template-columns:1fr !important; }
+    body.report-view-only #sessionUsedBanner { display:none !important; }
+  </style>
+</head>
+<body>
+<div class="loading-overlay" id="loadingOverlay" role="status" aria-busy="true" aria-live="polite">
+  <div class="spinner-large" aria-hidden="true"></div>
+  <div class="loading-text" id="loadingOverlayText">Loading TCO Data…</div>
+</div>
+<div class="wrap" id="main-content">
+  <header class="report-header">
+    <div class="header-left">
+      <div class="badge">🚗 Auto-D <span style="color:var(--amber);font-weight:700;">TCO</span></div>
+      <h1>Auto-D <span>Kenya</span><br />Total Cost of Ownership</h1>
+      <p class="subtitle">Complete 5‑year cost projection · CRSP‑backed</p>
+      <a href="/dashboard.html" class="dashboard-link"><span aria-hidden="true">←</span> Back to Dashboard</a>
+    </div>
+    <div class="header-right">
+      <div class="version">Version <span>10.1</span> <span class="auto-d-badge">Auto-D</span></div>
+      <div>Last Updated: <span id="lastUpdated">—</span></div>
+      <div><span class="auth-status unauthenticated" id="authStatus" aria-live="polite">🔓 Not Authenticated</span></div>
+    </div>
+  </header>
+
+  <div class="main-grid">
+    <section class="calculator-panel" aria-label="TCO Calculator">
+      <!-- Payment Lock Overlay -->
+      <div class="payment-lock-overlay" id="paymentLockOverlay">
+        <div class="lock-icon" aria-hidden="true">🔒</div>
+        <div class="lock-title" id="lockTitle">Payment Required</div>
+        <div class="lock-text" id="lockText">Each TCO report is a single paid session. Head to your dashboard to unlock this calculator.</div>
+        <button class="lock-btn" id="btnGoToDashboard">💳 Go to Dashboard &amp; Pay</button>
+      </div>
+
+      <!-- AUTH (same pattern as mileage file) -->
+      <div class="panel-label"><span aria-hidden="true">🔐</span> Authentication</div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <input type="email" id="authEmail" placeholder="Email" style="flex:1;min-width:120px;background:var(--bg);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-size:12px;" />
+        <input type="password" id="authPassword" placeholder="Password" style="flex:1;min-width:120px;background:var(--bg);color:var(--text-primary);border:1px solid var(--border);border-radius:6px;padding:8px 12px;font-size:12px;" />
+        <button id="btnLogin" style="padding:6px 16px;background:var(--amber);color:#0a0c10;border:none;border-radius:4px;cursor:pointer;font-weight:600;">Login</button>
+        <button id="btnSignup" style="padding:6px 16px;background:transparent;color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-weight:600;">Sign Up</button>
+        <button id="btnSignOut" style="display:none;padding:6px 16px;background:transparent;color:var(--red);border:1px solid var(--red);border-radius:4px;cursor:pointer;font-weight:600;">Sign Out</button>
+      </div>
+
+      <div id="statusMessage" class="status-message info" role="status" aria-live="polite">
+        <span aria-hidden="true">⏳</span><span id="statusMessageText">Loading vehicle data…</span>
+      </div>
+      <div class="progress-container" id="progressContainer">
+        <div class="progress-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBarTrack">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="progress-text"><span id="progressLabel">Loading…</span><span id="progressPercent">0%</span></div>
+      </div>
+
+      <!-- Vehicle selection chain (make → model → year → trim) -->
+      <div class="panel-label"><span class="num">01</span> Vehicle Selection</div>
+      <div class="form-group"><label for="makeSelect">Vehicle Make</label><select id="makeSelect" disabled><option value="">Sign in and pay to load makes</option></select></div>
+      <div class="form-group"><label for="modelSelect">Vehicle Model</label><select id="modelSelect" disabled><option value="">Select a make first</option></select></div>
+      <div class="form-group"><label for="yearSelect">Manufacture Year</label><select id="yearSelect" disabled><option value="">Select a model first</option></select></div>
+      <div class="form-group"><label for="trimSelect">Vehicle Trim / Variant</label><select id="trimSelect" disabled><option value="">Select a year first</option></select></div>
+
+      <div class="crsp-info" id="crspInfo">
+        <h4>🏛️ KRA CRSP Base Price Reference</h4>
+        <div><div class="row"><span>Matched CRSP Line</span><span class="value" id="crspMatchedLine">—</span></div>
+        <div class="row"><span>CRSP Base Price</span><span class="value" id="crspBasePrice">—</span></div>
+        <div class="row"><span>Engine Capacity</span><span class="value" id="crspEngineCapacity">—</span></div>
+        <div class="row"><span>Fuel Type</span><span class="value" id="crspFuel">—</span></div>
+        <div class="row"><span>Transmission</span><span class="value" id="crspTransmission">—</span></div></div>
+      </div>
+
+      <div class="panel-label"><span class="num">02</span> Fuel Type</div>
+      <div class="form-group">
+        <div class="fuel-type-group" id="fuelTypeGroup" role="group" aria-label="Fuel type">
+          <button type="button" class="fuel-type-btn active" data-fuel="petrol" aria-pressed="true"><span class="dot petrol" aria-hidden="true"></span> Petrol</button>
+          <button type="button" class="fuel-type-btn" data-fuel="diesel" aria-pressed="false"><span class="dot diesel" aria-hidden="true"></span> Diesel</button>
+          <button type="button" class="fuel-type-btn" data-fuel="hybrid" aria-pressed="false"><span class="dot hybrid" aria-hidden="true"></span> Hybrid</button>
+          <button type="button" class="fuel-type-btn" data-fuel="electric" aria-pressed="false"><span class="dot electric" aria-hidden="true"></span> Electric</button>
+        </div>
+        <div class="helper-text" id="fuelTypeHelper">Petrol: Standard fuel for most vehicles</div>
+      </div>
+
+      <div class="panel-label"><span class="num">03</span> Purchase Type</div>
+      <div class="form-group">
+        <div class="purchase-type-group" id="purchaseTypeGroup" role="group" aria-label="Purchase type">
+          <button type="button" class="purchase-type-btn active" data-type="cash" aria-pressed="true">💰 Cash Purchase<span class="sub">Full payment upfront</span></button>
+          <button type="button" class="purchase-type-btn" data-type="finance" aria-pressed="false">🏦 Financing<span class="sub">Loan with interest</span></button>
+        </div>
+      </div>
+
+      <div class="panel-label"><span class="num">04</span> Financial Details</div>
+      <div class="form-group">
+        <label for="purchasePrice">Purchase Price (KES) <span id="basePriceTag" style="color:var(--green);font-weight:600;display:none;">· Base price (CRSP)</span></label>
+        <input type="number" id="purchasePrice" value="4500000" min="100000" max="500000000" step="10000" />
+        <div class="field-error" id="purchasePriceError"></div>
+        <div class="helper-text" id="basePriceHelper" style="display:none;"></div>
+      </div>
+      <div id="financeFields">
+        <div class="form-group"><label for="downPayment">Down Payment (KES)</label><input type="number" id="downPayment" value="1000000" min="0" step="10000" /><div class="field-error" id="downPaymentError"></div></div>
+        <div class="form-group"><label>Loan Term <span class="range-value" id="valLoanTerm">3 years</span></label><input type="range" id="loanTermRange" min="1" max="7" step="1" value="3" /></div>
+        <div class="form-group"><label>Interest Rate <span class="range-value" id="valInterestRate">14.0%</span></label><input type="range" id="interestRateRange" min="5" max="28" step="0.5" value="14" /></div>
+      </div>
+
+      <div class="panel-label"><span class="num">05</span> Usage Profile</div>
+      <div class="form-group"><label>Annual Distance <span class="range-value" id="valMileage">20,000 km</span></label><input type="range" id="mileageRange" min="4000" max="60000" step="1000" value="20000" /></div>
+      <div class="form-group"><label for="fuelPriceInput">Fuel / Energy Price (KES per unit)</label><input type="number" id="fuelPriceInput" value="223.96" min="0" max="500" step="0.5" /><div class="helper-text" id="fuelPriceHelper">Loading current Nairobi fuel rate…</div></div>
+      <div class="form-group"><label>Insurance Rate <span class="range-value" id="valInsuranceRate">3.0%</span></label><input type="range" id="insuranceRange" min="1" max="8" step="0.5" value="3" /></div>
+      <div class="form-group"><label>Maintenance Cost/km <span class="range-value" id="valMaintenance">KES 1.50</span></label><input type="range" id="maintenanceRange" min="0.5" max="5" step="0.1" value="1.5" /></div>
+      <div class="form-group"><label>Tyre Cost/km <span class="range-value" id="valTyre">KES 0.80</span></label><input type="range" id="tyreRange" min="0.2" max="2" step="0.1" value="0.8" /></div>
+      <div class="form-group"><label>Ownership Period <span class="range-value" id="valYears">5 years</span></label><input type="range" id="yearsRange" min="1" max="10" step="1" value="5" /></div>
+
+      <button class="calc-btn" id="calculateBtn" disabled>🚀 Calculate TCO</button>
+      <div class="disclaimer">⚠️ <strong>Disclaimer:</strong> All figures are estimates based on Auto‑D recommended Kenyan market rates and CRSP cross‑check. Use as a guide only — <strong>not financial advice</strong>.</div>
+    </section>
+
+    <div class="results-panel" id="resultsPanel">
+
+      <div class="result-card no-print" id="savedReportsCard">
+        <div class="card-title">📁 My Saved Ownership Reports</div>
+        <div id="savedReportsList" style="display:grid;gap:8px;"><span style="color:var(--text-muted);font-size:12px;">Sign in to view your saved reports.</span></div>
+      </div>
+      <div class="result-card no-print" id="readOnlyReportNotice" style="display:none;border-color:var(--amber);">
+        <strong>Saved report — read-only</strong><div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">This is your archived report. Viewing or printing it does not use another paid calculation.</div>
+        <a href="/dashboard.html" class="dashboard-link" style="display:inline-block;margin-top:8px;">← Return to Dashboard</a>
+      </div>
+
+      <!-- Session used banner -->
+      <div class="session-used-banner" id="sessionUsedBanner">
+        <span>✅ <strong>Report generated.</strong> This paid session has been used. Redirecting to dashboard in <span id="redirectCountdown">10</span>s to pay for another calculation.</span>
+        <button class="banner-btn" id="btnPayAgain">💳 Pay for Another Calculation</button>
+      </div>
+
+      <div class="result-card">
+        <div class="card-title">📋 Vehicle Profile</div>
+        <div id="vehicleLabel">Select a vehicle to begin</div>
+        <div class="vehicle-specs" id="vehicleSpecs">
+          <span class="pill" id="fuelPill">—</span><span class="pill" id="transmissionPill">—</span>
+          <span class="pill" id="engineCCDisplay">—</span><span class="pill" id="bodyTypePill">—</span>
+          <span class="pill" id="conditionPill">—</span><span class="pill" id="purchaseTypePill">—</span>
+          <span class="pill highlight" id="basePricePill" style="display:none;">—</span>
+        </div>
+        <div id="vehicleExtraSpecs" style="margin-top:6px;font-size:11px;color:var(--text-muted);display:flex;flex-wrap:wrap;gap:4px 16px;"></div>
+      </div>
+
+      <div class="result-card">
+        <div class="card-title">💰 Ownership Summary</div>
+        <div class="stats-grid">
+          <div class="stat-card"><div class="label">Total Cost</div><div class="num amber" id="outTotal">—</div></div>
+          <div class="stat-card"><div class="label">Monthly Cost</div><div class="num" id="outMonthly">—</div></div>
+          <div class="stat-card"><div class="label">Monthly Payment</div><div class="num blue" id="outPayment">—</div></div>
+          <div class="stat-card"><div class="label">Total Interest</div><div class="num green" id="outInterest">—</div></div>
+        </div>
+        <div class="stats-grid" style="margin-top:8px;">
+          <div class="stat-card"><div class="label">Cost Per KM</div><div class="num purple" id="outCostPerKm">—</div></div>
+          <div class="stat-card"><div class="label">Total Depreciation</div><div class="num red" id="outDepreciation">—</div></div>
+          <div class="stat-card"><div class="label">Resale Value</div><div class="num cyan" id="outResale">—</div></div>
+          <div class="stat-card"><div class="label">Fuel Type</div><div class="num orange" id="outFuelType">—</div></div>
+        </div>
+      </div>
+
+      <div class="result-card">
+        <div class="card-title">📊 Cost Components <span class="badge">Breakdown</span></div>
+        <div id="componentsList">No data yet</div>
+      </div>
+
+      <div class="result-card" id="projectionCard" style="display:none;">
+        <div class="card-title">📈 Cost Projection <span class="badge">Visual</span></div>
+        <div class="projection-legend">
+          <span class="legend-item"><span class="dot" style="background:var(--amber);" aria-hidden="true"></span> Total Cost</span>
+          <span class="legend-item"><span class="dot" style="background:var(--blue);" aria-hidden="true"></span> Running Cost</span>
+          <span class="legend-item"><span class="dot" style="background:var(--red);" aria-hidden="true"></span> Depreciation</span>
+          <span class="legend-item"><span class="dot" style="background:var(--purple);" aria-hidden="true"></span> Insurance</span>
+          <span class="legend-item"><span class="dot" style="background:var(--green);" aria-hidden="true"></span> Loan</span>
+        </div>
+        <div id="projectionYears"></div>
+        <div id="projectionSummary" style="margin-top:8px;font-size:11px;color:var(--text-muted);"></div>
+      </div>
+
+      <div class="result-card no-print">
+        <div class="action-bar">
+          <button class="action-btn primary" id="printBtn">🖨️ Print Report</button>
+          <button class="action-btn primary" id="shareBtn">📤 Share</button>
+          <button class="action-btn primary" id="exportBtn">📥 Export CSV</button>
+        </div>
+      </div>
+      <div class="result-card" style="border-color: rgba(239, 68, 68, 0.2);">
+        <div style="font-size:10px;color:var(--text-muted);line-height:1.6;">⚠️ <strong style="color:var(--amber);">Disclaimer:</strong> All figures are estimates. Actual costs may vary. Not financial advice.</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div aria-live="assertive" class="sr-only" id="toastLiveRegion"></div>
+
+<script>
+  (function() {
+    'use strict';
+
+    // ─── CONFIG ─────────────────────────────────────────────────────────
+    const CONFIG = {
+      SUPABASE_URL: 'https://xgkdbithhlvoqjnqvfmj.supabase.co',
+      SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhna2RiaXRoaGx2b3FqbnF2Zm1qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2NTE4NzQsImV4cCI6MjA5ODIyNzg3NH0.-4P2aQAlDl_4oW0C18gh7cEBzoIKeiLUmMnITz-Nt9Y',
+      VIEW_NAME: 'vehicle_crsp_lookup',
+      QUERY_TIMEOUT_MS: 15000,
+      CRSP_PAGE_SIZE: 1000,
+      INFLATION_RATE_PCT: 2.0,
+      API_BASE: 'https://auto-d-api.onrender.com/api/v1',
+      DASHBOARD_URL: '/dashboard.html',
+      // Pay-per-calculation gating. Adjust these endpoint paths if the backend
+      // uses different routes - they follow the same Bearer-token pattern as
+      // the RPC call above (see M-Pesa unlock flow used on dashboard.html).
+      SERVICE_KEY: 'ownership',
+      UNLOCK_STATUS_PATH: '/payments/unlock-status',
+      DEBUG: false
+    };
+
+    // ─── HELPERS ──────────────────────────────────────────────────────
+    function num(v) { const n = parseFloat(v); return isNaN(n) ? 0 : n; }
+    function currency(v) { return 'KES ' + Math.round(num(v)).toLocaleString('en-KE'); }
+    function number(v) { return Math.round(num(v)).toLocaleString('en-KE'); }
+    function escapeHTML(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+    function showToast(msg, type='info') {
+      document.querySelector('.toast')?.remove();
+      const t = document.createElement('div');
+      t.className = `toast toast-${type}`;
+      t.textContent = msg;
+      document.body.appendChild(t);
+      document.getElementById('toastLiveRegion').textContent = msg;
+      setTimeout(() => t.remove(), 4000);
+    }
+    function setStatus(type, msg) {
+      const el = document.getElementById('statusMessage');
+      el.className = `status-message ${type}`;
+      document.getElementById('statusMessageText').textContent = msg;
+      const icon = el.querySelector('span:first-child');
+      if (icon) icon.textContent = { error:'❌', warning:'⚠️', success:'✅', info:'⏳' }[type] || 'ℹ️';
+    }
+    function showProgress(pct, label) {
+      const c = document.getElementById('progressContainer');
+      c.classList.add('show');
+      document.getElementById('progressFill').style.width = Math.min(pct,100)+'%';
+      document.getElementById('progressLabel').textContent = label || 'Loading…';
+      document.getElementById('progressPercent').textContent = Math.min(pct,100)+'%';
+    }
+    function hideProgress() { document.getElementById('progressContainer').classList.remove('show'); }
+
+    function queryCRSPView(select, filter, order) {
+      const client = window.__supabase;
+      if (!client) throw new Error('Supabase not initialized');
+      const PAGE_SIZE = CONFIG.CRSP_PAGE_SIZE;
+      let all = [], from = 0;
+      return new Promise((resolve, reject) => {
+        (async function page() {
+          try {
+            let q = client.from(CONFIG.VIEW_NAME).select(select);
+            if (filter) q = q.eq(filter.column, filter.value);
+            if (order) q = q.order(order.column, { ascending: order.ascending !== false });
+            q = q.range(from, from + PAGE_SIZE - 1);
+            const { data, error } = await q;
+            if (error) throw error;
+            all = all.concat(data || []);
+            if (!data || data.length < PAGE_SIZE) resolve(all);
+            else { from += PAGE_SIZE; await page(); }
+          } catch (e) { reject(e); }
+        })();
+      });
+    }
+
+    // ─── SUPABASE CLIENT ─────────────────────────────────────────────
+    let supabaseClient = null;
+    function initSupabase() {
+      try {
+        if (typeof supabase === 'undefined') return null;
+        const { createClient } = supabase;
+        supabaseClient = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+        });
+        window.__supabase = supabaseClient;
+        return supabaseClient;
+      } catch (e) { return null; }
+    }
+    initSupabase();
+
+    // ─── AUTH ──────────────────────────────────────────────────────────
+    let session = null;
+    let isUnlocked = false;
+    let sessionConsumed = false;
+    let redirectTimer = null;
+
+    async function getSession() {
+      if (!supabaseClient) return null;
+      const { data, error } = await supabaseClient.auth.getSession();
+      if (error) return null;
+      return data.session;
+    }
+    async function getAccessToken() {
+      const s = session || await getSession();
+      return s?.access_token || '';
+    }
+    async function signIn(email, password) {
+      if (!supabaseClient) throw new Error('Supabase not initialized');
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      session = data.session;
+      return session;
+    }
+    async function signUp(email, password) {
+      if (!supabaseClient) throw new Error('Supabase not initialized');
+      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+      if (error) throw error;
+      return data.user;
+    }
+    async function signOut() {
+      if (!supabaseClient) return;
+      await supabaseClient.auth.signOut();
+      session = null;
+    }
+    function updateAuthUI() {
+      const status = document.getElementById('authStatus');
+      const isAuthed = !!session;
+      if (isAuthed) {
+        status.textContent = `🔒 ${session.user?.email || 'user'}`;
+        status.className = 'auth-status authenticated';
+        document.getElementById('btnLogin').style.display = 'none';
+        document.getElementById('btnSignup').style.display = 'none';
+        document.getElementById('btnSignOut').style.display = 'inline-block';
+        // makeSelect stays disabled here on purpose - only checkUnlockStatus()
+        // (i.e. a confirmed paid session) re-enables it.
+      } else {
+        status.textContent = '🔓 Not Authenticated';
+        status.className = 'auth-status unauthenticated';
+        document.getElementById('btnLogin').style.display = 'inline-block';
+        document.getElementById('btnSignup').style.display = 'inline-block';
+        document.getElementById('btnSignOut').style.display = 'none';
+        document.getElementById('makeSelect').disabled = true;
+        document.getElementById('modelSelect').disabled = true;
+        document.getElementById('yearSelect').disabled = true;
+        document.getElementById('trimSelect').disabled = true;
+        document.getElementById('calculateBtn').disabled = true;
+      }
+    }
+
+    // ─── PAYMENT LOCK / UNLOCK ──────────────────────────────────────
+    function redirectToDashboardForPayment() {
+      const returnPath = window.location.pathname + window.location.search;
+      window.location.href = `${CONFIG.DASHBOARD_URL}?service=${encodeURIComponent(CONFIG.SERVICE_KEY)}&return=${encodeURIComponent(returnPath)}`;
+    }
+    function showLockOverlay(title, text) {
+      const overlay = document.getElementById('paymentLockOverlay');
+      document.getElementById('lockTitle').textContent = title || 'Payment Required';
+      document.getElementById('lockText').textContent = text || 'Each TCO report is a single paid session. Head to your dashboard to unlock this calculator.';
+      overlay.classList.add('show');
+      document.getElementById('calculateBtn').disabled = true;
+    }
+    function hideLockOverlay() {
+      document.getElementById('paymentLockOverlay').classList.remove('show');
+    }
+    async function checkUnlockStatus() {
+      if (!session) {
+        isUnlocked = false;
+        showLockOverlay('Sign In Required', 'Sign in above, then you will be sent to the dashboard to pay and unlock this calculator.');
+        return false;
+      }
+      try {
+        const token = await getAccessToken();
+        const url = `${CONFIG.API_BASE}${CONFIG.UNLOCK_STATUS_PATH}?service=${encodeURIComponent(CONFIG.SERVICE_KEY)}`;
+        const res = await fetch(url, {
+          headers: { 'Accept': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' },
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        isUnlocked = !!(data && (data.unlocked === true || data.is_unlocked === true));
+      } catch (e) {
+        console.warn('⚠️ Unlock status check failed:', e.message);
+        isUnlocked = false;
+      }
+      if (isUnlocked) {
+        hideLockOverlay();
+        document.getElementById('makeSelect').disabled = false;
+        await populateMakes();
+      } else {
+        showLockOverlay('Payment Required', 'Each TCO report is a single paid session. Head to your dashboard to unlock this calculator.');
+      }
+      return isUnlocked;
+    }
+    function showSessionUsedBanner() {
+      const banner = document.getElementById('sessionUsedBanner');
+      banner.style.display = 'flex';
+      // Keep the completed report on screen; redirect only when the customer chooses.
+      document.getElementById('redirectCountdown').textContent = '—';
+      if (redirectTimer) clearInterval(redirectTimer);
+    }
+
+    // ─── WATERMARK ──────────────────────────────────────────────────
+    function injectWatermark(label) {
+      const panel = document.getElementById('resultsPanel');
+      if (!panel) return;
+      panel.querySelectorAll('.watermark-overlay').forEach(n => n.remove());
+      const overlay = document.createElement('div');
+      overlay.className = 'watermark-overlay';
+      for (let i = 0; i < 16; i++) {
+        const row = document.createElement('div');
+        row.className = 'wm-row';
+        for (let j = 0; j < 6; j++) {
+          const span = document.createElement('span');
+          span.className = 'wm-text';
+          span.textContent = label;
+          row.appendChild(span);
+        }
+        overlay.appendChild(row);
+      }
+      panel.prepend(overlay);
+    }
+    function watermarkLabel() {
+      const email = session?.user?.email || 'AUTO-D KENYA';
+      const stamp = new Date().toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
+      return `AUTO-D KENYA · ${email} · ${stamp}`;
+    }
+
+    // ─── VEHICLE DATA LOADING ──────────────────────────────────────
+    async function loadMakes() {
+      const rows = await queryCRSPView('make', null, { column: 'make', ascending: true });
+      const map = {};
+      rows.forEach(r => { if (r.make) map[r.make] = { id: r.make, name: r.make }; });
+      return Object.values(map);
+    }
+    async function loadModels(make) {
+      const rows = await queryCRSPView('model', { column: 'make', value: make }, { column: 'model', ascending: true });
+      const map = {};
+      rows.forEach(r => { if (r.model) map[r.model] = { id: r.model, name: r.model }; });
+      return Object.values(map);
+    }
+    async function loadYears(model) {
+      const rows = await queryCRSPView('manufacture_year', { column: 'model', value: model }, { column: 'manufacture_year', ascending: false });
+      const years = [];
+      const seen = {};
+      rows.forEach(r => {
+        const y = r.manufacture_year;
+        if (y && !seen[y]) { seen[y]=true; years.push(y); }
+      });
+      return years.sort((a,b)=>b-a);
+    }
+    async function loadTrims(model) {
+      const rows = await queryCRSPView('crsp_id, trim_level, engine_capacity, fuel, transmission, drive_config, crsp_kes, body_type, make, model',
+        { column: 'model', value: model },
+        { column: 'trim_level', ascending: true });
+      const map = {};
+      rows.forEach(r => {
+        const key = r.crsp_id;
+        if (!map[key]) {
+          map[key] = {
+            crspId: r.crsp_id,
+            make: r.make,
+            model: r.model,
+            trim: r.trim_level || '',
+            engineCapacity: r.engine_capacity || null,
+            crspKes: r.crsp_kes || null,
+            fuel: r.fuel || '',
+            transmission: r.transmission || '',
+            driveConfig: r.drive_config || '',
+            bodyType: r.body_type || ''
+          };
+        }
+      });
+      return Object.values(map);
+    }
+
+    // ─── STATE ────────────────────────────────────────────────────────
+    let selectedTrim = null;
+    let scenarioResult = null;
+    let fuelPriceManuallyEdited = false;
+    let formState = {
+      vehicleType: 'ice',
+      fuelType: 'petrol',
+      purchaseType: 'cash',
+      includeDepreciation: true,
+      includeInsurance: true,
+      includeMaintenance: true,
+      includeTyres: true,
+      includeInflation: true,
+      purchasePriceEditedByUser: false
+    };
+    let _trimsById = new Map();
+
+    // ─── DOM REFS ─────────────────────────────────────────────────────
+    const $ = id => document.getElementById(id);
+    const dom = {
+      makeSelect: $('makeSelect'),
+      modelSelect: $('modelSelect'),
+      yearSelect: $('yearSelect'),
+      trimSelect: $('trimSelect'),
+      purchasePrice: $('purchasePrice'),
+      purchasePriceError: $('purchasePriceError'),
+      basePriceTag: $('basePriceTag'),
+      basePriceHelper: $('basePriceHelper'),
+      downPayment: $('downPayment'),
+      downPaymentError: $('downPaymentError'),
+      loanTermRange: $('loanTermRange'),
+      interestRateRange: $('interestRateRange'),
+      mileageRange: $('mileageRange'),
+      fuelPriceInput: $('fuelPriceInput'),
+      insuranceRange: $('insuranceRange'),
+      maintenanceRange: $('maintenanceRange'),
+      tyreRange: $('tyreRange'),
+      yearsRange: $('yearsRange'),
+      valLoanTerm: $('valLoanTerm'),
+      valInterestRate: $('valInterestRate'),
+      valMileage: $('valMileage'),
+      valInsuranceRate: $('valInsuranceRate'),
+      valMaintenance: $('valMaintenance'),
+      valTyre: $('valTyre'),
+      valYears: $('valYears'),
+      calculateBtn: $('calculateBtn'),
+      fuelTypeGroup: $('fuelTypeGroup'),
+      purchaseTypeGroup: $('purchaseTypeGroup'),
+      financeFields: $('financeFields'),
+      crspInfo: $('crspInfo'),
+      crspMatchedLine: $('crspMatchedLine'),
+      crspBasePrice: $('crspBasePrice'),
+      crspEngineCapacity: $('crspEngineCapacity'),
+      crspFuel: $('crspFuel'),
+      crspTransmission: $('crspTransmission'),
+      vehicleLabel: $('vehicleLabel'),
+      fuelPill: $('fuelPill'),
+      transmissionPill: $('transmissionPill'),
+      engineCCDisplay: $('engineCCDisplay'),
+      bodyTypePill: $('bodyTypePill'),
+      conditionPill: $('conditionPill'),
+      purchaseTypePill: $('purchaseTypePill'),
+      basePricePill: $('basePricePill'),
+      vehicleSpecs: $('vehicleSpecs'),
+      vehicleExtraSpecs: $('vehicleExtraSpecs'),
+      outTotal: $('outTotal'),
+      outMonthly: $('outMonthly'),
+      outPayment: $('outPayment'),
+      outInterest: $('outInterest'),
+      outCostPerKm: $('outCostPerKm'),
+      outDepreciation: $('outDepreciation'),
+      outResale: $('outResale'),
+      outFuelType: $('outFuelType'),
+      componentsList: $('componentsList'),
+      projectionCard: $('projectionCard'),
+      projectionYears: $('projectionYears'),
+      projectionSummary: $('projectionSummary'),
+      printBtn: $('printBtn'),
+      shareBtn: $('shareBtn'),
+      exportBtn: $('exportBtn'),
+      lastUpdated: $('lastUpdated'),
+      loadingOverlay: $('loadingOverlay'),
+      btnGoToDashboard: $('btnGoToDashboard'),
+      btnPayAgain: $('btnPayAgain'),
+    };
+
+    async function loadCurrentFuelPrice(fuelType = 'petrol') {
+      if (fuelPriceManuallyEdited) return;
+
+      const normalized = String(fuelType || 'petrol').toLowerCase();
+      const dbFuelType = normalized.includes('hybrid') ? 'petrol'
+        : normalized.includes('diesel') ? 'diesel'
+        : normalized.includes('electric') || normalized === 'ev' ? 'electric'
+        : normalized.includes('kerosene') ? 'kerosene'
+        : normalized.includes('lpg') || normalized.includes('gas') ? 'lpg'
+        : normalized.includes('cng') ? 'cng'
+        : 'petrol';
+      const fallbackPrices = {
+        petrol: 223.96, diesel: 224.76, kerosene: 195.24,
+        electric: 27.65, lpg: 90.00, cng: 140.00
+      };
+      const fallback = fallbackPrices[dbFuelType] || 223.96;
+
+      try {
+        if (!supabaseClient) throw new Error('Supabase is not connected');
+        const { data, error } = await supabaseClient
+          .from('fuel_prices')
+          .select('fuel_type,price,region,effective_from,effective_to,source')
+          .eq('is_active', true)
+          .eq('region', 'Nairobi')
+          .ilike('fuel_type', dbFuelType)
+          .order('effective_from', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) {
+          dom.fuelPriceInput.value = fallback.toFixed(2);
+          document.getElementById('fuelPriceHelper').textContent =
+            'Fallback reference · no live ' + dbFuelType.toUpperCase() + ' rate for Nairobi';
+          return;
+        }
+
+        const price = Number(data.price || fallback);
+        dom.fuelPriceInput.value = price.toFixed(2);
+        const source = String(data?.source || '').toLowerCase().includes('epra')
+          ? 'EPRA maximum retail price'
+          : 'Admin / market reference';
+        const period = data?.effective_to ? ' · valid through ' + data.effective_to : '';
+        document.getElementById('fuelPriceHelper').textContent =
+          source + ' · ' + (data?.region || 'Nairobi') + period;
+      } catch (error) {
+        dom.fuelPriceInput.value = fallback.toFixed(2);
+        document.getElementById('fuelPriceHelper').textContent =
+          'Last-known fallback · Nairobi · live price unavailable';
+        console.warn('Could not load current fuel price:', error.message);
+      }
+    }
+
+    // ─── UI POPULATION ──────────────────────────────────────────────
+    async function populateMakes() {
+      if (!isUnlocked) return;
+      const sel = dom.makeSelect;
+      sel.innerHTML = '<option value="">Select Make…</option>';
+      sel.disabled = true;
+      dom.modelSelect.innerHTML = '<option value="">Select a make first</option>';
+      dom.modelSelect.disabled = true;
+      dom.yearSelect.innerHTML = '<option value="">Select a model first</option>';
+      dom.yearSelect.disabled = true;
+      dom.trimSelect.innerHTML = '<option value="">Select a year first</option>';
+      dom.trimSelect.disabled = true;
+      dom.calculateBtn.disabled = true;
+      selectedTrim = null;
+      try {
+        const makes = await loadMakes();
+        if (!makes.length) { setStatus('warning','No makes found'); return; }
+        makes.forEach(m => {
+          const o = document.createElement('option');
+          o.value = m.name; o.textContent = m.name;
+          sel.appendChild(o);
+        });
+        sel.disabled = false;
+        setStatus('success', `✅ Loaded ${makes.length} makes`);
+      } catch (e) { setStatus('error','Failed to load makes'); }
+    }
+    async function populateModels(make) {
+      const sel = dom.modelSelect;
+      sel.innerHTML = '<option value="">Select Model…</option>';
+      sel.disabled = true;
+      dom.yearSelect.innerHTML = '<option value="">Select a model first</option>';
+      dom.yearSelect.disabled = true;
+      dom.trimSelect.innerHTML = '<option value="">Select a year first</option>';
+      dom.trimSelect.disabled = true;
+      dom.calculateBtn.disabled = true;
+      selectedTrim = null;
+      if (!make) return;
+      try {
+        const models = await loadModels(make);
+        if (!models.length) { sel.innerHTML = '<option value="">No models</option>'; return; }
+        models.forEach(m => {
+          const o = document.createElement('option');
+          o.value = m.name; o.textContent = m.name;
+          sel.appendChild(o);
+        });
+        sel.disabled = false;
+        setStatus('success', `✅ Loaded ${models.length} models`);
+      } catch (e) { setStatus('error','Failed to load models'); }
+    }
+    async function populateYears(model) {
+      const sel = dom.yearSelect;
+      sel.innerHTML = '<option value="">Select Year…</option>';
+      sel.disabled = true;
+      dom.trimSelect.innerHTML = '<option value="">Select a year first</option>';
+      dom.trimSelect.disabled = true;
+      dom.calculateBtn.disabled = true;
+      selectedTrim = null;
+      if (!model) return;
+      try {
+        const years = await loadYears(model);
+        if (!years.length) { sel.innerHTML = '<option value="">No years</option>'; return; }
+        years.forEach(y => {
+          const o = document.createElement('option');
+          o.value = y; o.textContent = y;
+          sel.appendChild(o);
+        });
+        sel.disabled = false;
+        setStatus('success', `✅ Loaded ${years.length} years`);
+      } catch (e) { setStatus('error','Failed to load years'); }
+    }
+    async function populateTrims(model) {
+      const sel = dom.trimSelect;
+      sel.innerHTML = '<option value="">Select Trim…</option>';
+      sel.disabled = true;
+      dom.calculateBtn.disabled = true;
+      selectedTrim = null;
+      dom.crspInfo.classList.remove('show');
+      if (!model) return;
+      try {
+        const trims = await loadTrims(model);
+        if (!trims.length) { sel.innerHTML = '<option value="">No trims</option>'; return; }
+        _trimsById = new Map(trims.map(t => [String(t.crspId), t]));
+        trims.forEach(t => {
+          const o = document.createElement('option');
+          o.value = t.crspId;
+          o.textContent = `${t.trim || 'Base'} - KES ${number(t.crspKes)}`;
+          sel.appendChild(o);
+        });
+        sel.disabled = false;
+        setStatus('success', `✅ Loaded ${trims.length} trims`);
+      } catch (e) { setStatus('error','Failed to load trims'); }
+    }
+
+    // ─── TRIM SELECTION ──────────────────────────────────────────────
+    function onTrimSelected(crspId) {
+      const trim = _trimsById.get(String(crspId));
+      dom.calculateBtn.disabled = !trim || !isUnlocked;
+      if (!trim) { selectedTrim = null; dom.crspInfo.classList.remove('show'); return; }
+      selectedTrim = trim;
+      const trimFuel = String(trim.fuel || 'petrol').toLowerCase();
+      const selectedFuel = trimFuel.includes('diesel') ? 'diesel'
+        : trimFuel.includes('electric') || trimFuel === 'ev' ? 'electric'
+        : trimFuel.includes('hybrid') ? 'hybrid'
+        : 'petrol';
+      formState.fuelType = selectedFuel;
+      dom.fuelTypeGroup.querySelectorAll('.fuel-type-btn').forEach(btn => {
+        const active = btn.dataset.fuel === selectedFuel;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      loadCurrentFuelPrice(selectedFuel);
+      dom.crspInfo.classList.add('show');
+      dom.crspMatchedLine.textContent = `${trim.make||''} ${trim.model||''}`.trim() || '—';
+      dom.crspMatchedLine.className = 'value crsp-found';
+      dom.crspBasePrice.textContent = trim.crspKes ? `KES ${number(trim.crspKes)}` : '—';
+      dom.crspBasePrice.className = 'value crsp-found';
+      dom.crspEngineCapacity.textContent = trim.engineCapacity || '—';
+      dom.crspFuel.textContent = trim.fuel || '—';
+      dom.crspTransmission.textContent = trim.transmission || '—';
+
+      if (trim.crspKes) {
+        dom.basePriceTag.style.display = 'inline';
+        dom.basePriceHelper.style.display = 'block';
+        dom.basePriceHelper.textContent = `Auto-filled from CRSP: KES ${number(trim.crspKes)}`;
+        if (!formState.purchasePriceEditedByUser) {
+          dom.purchasePrice.value = Math.round(trim.crspKes);
+          if (formState.purchaseType === 'finance') dom.downPayment.value = Math.round(trim.crspKes * 0.2);
+        }
+      } else {
+        dom.basePriceTag.style.display = 'none';
+        dom.basePriceHelper.style.display = 'none';
+      }
+      renderVehicleProfile();
+    }
+
+    function renderVehicleProfile() {
+      if (!selectedTrim) return;
+      const t = selectedTrim;
+      dom.vehicleLabel.textContent = `${t.make||''} ${t.model||''} ${t.trim||''}`.trim() || 'Unnamed';
+      dom.fuelPill.textContent = t.fuel || '—';
+      dom.transmissionPill.textContent = t.transmission || '—';
+      dom.engineCCDisplay.textContent = t.engineCapacity ? `${t.engineCapacity}cc` : '—';
+      dom.bodyTypePill.textContent = t.bodyType || '—';
+      dom.conditionPill.textContent = 'New';
+      dom.purchaseTypePill.textContent = formState.purchaseType === 'cash' ? '💰 Cash' : '🏦 Financing';
+      if (t.crspKes) {
+        dom.basePricePill.textContent = `CRSP Base: KES ${number(t.crspKes)}`;
+        dom.basePricePill.style.display = 'inline-block';
+      } else {
+        dom.basePricePill.style.display = 'none';
+      }
+      dom.vehicleExtraSpecs.innerHTML = `<span><span style="color:var(--text-muted);">Drive:</span> <span style="color:var(--text-secondary);">${t.driveConfig||'—'}</span></span>`;
+    }
+
+    async function apiRequest(path, options = {}) {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Please sign in again to continue.');
+      const response = await fetch(`${CONFIG.API_BASE}${path}`, {
+        ...options,
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          ...(options.headers || {})
+        },
+        signal: AbortSignal.timeout(30000)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || data.message || `Request failed (${response.status})`);
+      return data;
+    }
+
+    async function loadSavedReports() {
+      if (!session) return;
+      const host = document.getElementById('savedReportsList');
+      try {
+        const data = await apiRequest('/ownership/reports');
+        const reports = data.reports || [];
+        if (!reports.length) {
+          host.innerHTML = '<span style="color:var(--text-muted);font-size:12px;">No saved ownership reports yet.</span>';
+          return;
+        }
+        host.innerHTML = reports.map(report => {
+          const title = escapeHTML(report.title || 'Ownership Cost Report');
+          const date = report.created_at ? new Date(report.created_at).toLocaleString('en-KE') : '';
+          return `<button type="button" class="action-btn" data-report-id="${escapeHTML(report.id)}" style="text-align:left;display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;"><span>📄 ${title}<small style="display:block;color:var(--text-muted);margin-top:3px;">${escapeHTML(date)}</small></span><strong>Open →</strong></button>`;
+        }).join('');
+      } catch (error) {
+        host.innerHTML = '<span style="color:var(--red);font-size:12px;">Could not load saved reports. Refresh and try again.</span>';
+        console.warn('Ownership report history unavailable:', error.message);
+      }
+    }
+
+    async function openSavedReport(reportId) {
+      try {
+        const data = await apiRequest(`/ownership/reports/${encodeURIComponent(reportId)}`);
+        const report = data.report;
+        const snapshot = report && report.content;
+        if (!snapshot || !snapshot.result) throw new Error('This saved report is incomplete.');
+        scenarioResult = snapshot.result;
+        renderResults(snapshot.result);
+        document.body.classList.add('report-view-only');
+        document.getElementById('readOnlyReportNotice').style.display = 'block';
+        document.getElementById('savedReportsCard').style.display = 'block';
+        document.getElementById('paymentLockOverlay').classList.remove('show');
+        document.getElementById('lastUpdated').textContent = new Date(report.created_at).toLocaleString('en-KE');
+        history.replaceState(null, '', `${location.pathname}?viewReport=${encodeURIComponent(reportId)}`);
+        showToast('Saved report opened. No payment was used.', 'success');
+      } catch (error) {
+        showToast(error.message || 'Could not open saved report.', 'error');
+      }
+    }
+
+    // ─── CALCULATE ────────────────────────────────────────────────────
+    // Calculation, paid-session validation, report storage and session
+    // consumption all happen through the authenticated Auto-D backend.
+    async function calculateTCO() {
+      if (!session) { showToast('⚠️ Please sign in','warning'); return; }
+      if (!isUnlocked || sessionConsumed) {
+        showToast('This calculator is locked. Please pay on the dashboard to unlock a session.', 'error');
+        showLockOverlay();
+        return;
+      }
+      if (!selectedTrim) { showToast('Please select a trim','error'); return; }
+      // validate price
+      const price = num(dom.purchasePrice.value);
+      if (price < 100000) { dom.purchasePriceError.textContent = 'Price must be at least KES 100,000'; return; }
+      dom.purchasePriceError.textContent = '';
+      const down = num(dom.downPayment.value);
+      if (formState.purchaseType === 'finance' && down >= price) {
+        dom.downPaymentError.textContent = 'Down payment must be less than purchase price';
+        return;
+      }
+      dom.downPaymentError.textContent = '';
+
+      // Keys mirror what calculate_vehicle_ownership() reads from p_payload.
+      // vehicle_crsp_id is required; the function looks up make/model/trim/
+      // body_type/fuel/transmission/engine_capacity_cc/crsp_kes itself and
+      // uses crsp_kes as the fallback purchase price if purchase_price <= 0.
+      const payload = {
+        vehicle_crsp_id: parseInt(selectedTrim.crspId, 10),
+        purchase_price: price,
+        down_payment: down,
+        loan_term_years: parseInt(dom.loanTermRange.value, 10) || 3,
+        interest_rate: num(dom.interestRateRange.value),
+        annual_mileage: num(dom.mileageRange.value) || 20000,
+        fuel_price: num(dom.fuelPriceInput.value) || 223.96,
+        fuel_type: formState.fuelType,
+        region: 'Nairobi',
+        insurance_rate: num(dom.insuranceRange.value) || 3,
+        maintenance_cost_per_km: num(dom.maintenanceRange.value) || 1.5,
+        tyre_cost_per_km: num(dom.tyreRange.value) || 0.8,
+        include_depreciation: formState.includeDepreciation,
+        include_insurance: formState.includeInsurance,
+        include_maintenance: formState.includeMaintenance,
+        include_tyres: formState.includeTyres,
+        include_inflation: formState.includeInflation,
+        inflation_rate: CONFIG.INFLATION_RATE_PCT,
+        years: parseInt(dom.yearsRange.value, 10) || 5,
+        vehicle_type: 'ice',
+        purchase_type: formState.purchaseType
+      };
+
+      dom.calculateBtn.disabled = true;
+      dom.calculateBtn.innerHTML = '<span class="spinner" aria-hidden="true"></span> Calculating…';
+      showProgress(30, 'Calling calculate_vehicle_ownership…');
+      try {
+        const response = await apiRequest('/ownership/calculate', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (!response.success || !response.result) throw new Error('The ownership report was not completed.');
+        showProgress(80, 'Saving your report…');
+        scenarioResult = response.result;
+        renderResults(response.result);
+        sessionConsumed = true;
+        isUnlocked = false;
+        document.getElementById('calculateBtn').disabled = true;
+        showProgress(100, 'Report saved');
+        setTimeout(hideProgress, 500);
+        showToast('Ownership report saved successfully.', 'success');
+        showSessionUsedBanner();
+        await loadSavedReports();
+      } catch (err) {
+        hideProgress();
+        showToast('❌ ' + (err.message || 'Calculation failed'), 'error');
+        console.error(err);
+        dom.calculateBtn.disabled = false;
+        dom.calculateBtn.innerHTML = '🚀 Calculate TCO';
+      }
+    }
+
+    // ─── RENDER RESULTS ──────────────────────────────────────────────
+    // Maps 1:1 onto the jsonb object built by calculate_vehicle_ownership():
+    //   total_cost, monthly_cost, monthly_payment, total_interest,
+    //   cost_per_km, total_depreciation, resale_value, fuel_type,
+    //   components[]: {name, amount},
+    //   yearly_breakdown[]: {year, fuel, tyres, insurance, maintenance,
+    //     depreciation, running_cost, loan_payment, loan_interest,
+    //     loan_principal, total_cost, resale_value},
+    //   make, model, trim_level, body_type, transmission,
+    //   engine_capacity_cc, crsp_base_price,
+    //   fuel_consumption_l_per_100km, fuel_price,
+    //   total_fuel, total_maintenance, total_tyres, total_insurance
+    function renderResults(result) {
+      // Summary cards
+      dom.outTotal.textContent = currency(result.total_cost);
+      dom.outMonthly.textContent = currency(result.monthly_cost);
+      dom.outPayment.textContent = currency(result.monthly_payment);
+      dom.outInterest.textContent = currency(result.total_interest);
+      dom.outCostPerKm.textContent = currency(result.cost_per_km);
+      dom.outDepreciation.textContent = currency(result.total_depreciation);
+      dom.outResale.textContent = currency(result.resale_value);
+      dom.outFuelType.textContent = result.fuel_type || formState.fuelType;
+
+      // Components breakdown — SQL always returns exactly these 6 rows:
+      // Depreciation, Fuel, Insurance, Maintenance, Tyres, Loan Interest
+      const comps = result.components || [];
+      let html = '';
+      const total = comps.reduce((s,c) => s + (c.amount||0), 0);
+      comps.forEach(c => {
+        const pct = total > 0 ? ((c.amount||0)/total*100) : 0;
+        const color = pct > 30 ? 'var(--amber)' : pct > 15 ? 'var(--blue)' : 'var(--green)';
+        html += `<div class="comp-item"><span>${escapeHTML(c.name||'Unknown')} <span class="comp-percent">(${pct.toFixed(1)}%)</span></span><span class="comp-amount">${currency(c.amount)}</span><div class="comp-bar"><div class="fill" style="width:${pct}%;background:${color};"></div></div></div>`;
+      });
+      dom.componentsList.innerHTML = html || 'No components';
+
+      // Yearly projection
+      const yearly = result.yearly_breakdown || [];
+      if (yearly.length) {
+        dom.projectionCard.style.display = 'block';
+        const maxVal = Math.max(...yearly.map(y => y.total_cost||0), 1);
+        dom.projectionYears.innerHTML = yearly.map((y,i) => {
+          const pct = v => maxVal > 0 ? (v/maxVal)*100 : 0;
+          const loanP = pct(y.loan_payment||0);
+          const insP = pct(y.insurance||0);
+          const depP = pct(y.depreciation||0);
+          const runP = pct(y.running_cost||0);
+          return `<div class="projection-year"><span class="year-label">Year ${y.year||i+1}</span><div class="bar-container">${y.loan_payment?`<div class="bar bar-loan" style="width:${loanP}%;left:0;"></div>`:''}${y.insurance?`<div class="bar bar-insurance" style="width:${insP}%;left:${loanP}%;"></div>`:''}${y.depreciation?`<div class="bar bar-depreciation" style="width:${depP}%;left:${loanP+insP}%;"></div>`:''}${y.running_cost?`<div class="bar bar-running" style="width:${runP}%;left:${loanP+insP+depP}%;"></div>`:''}<div class="bar bar-total" style="width:${pct(y.total_cost||0)}%;left:0;opacity:0.15;"></div></div><span class="amount">${currency(y.total_cost)}</span></div>`;
+        }).join('');
+        const totalCost = yearly.reduce((s,y) => s + (y.total_cost||0), 0);
+        dom.projectionSummary.innerHTML = `<strong>Total Cost:</strong> ${currency(totalCost)} &nbsp;|&nbsp; <strong>Average Yearly:</strong> ${currency(totalCost/yearly.length)}`;
+      } else {
+        dom.projectionCard.style.display = 'none';
+      }
+
+      // Update vehicle profile with the CRSP data the function looked up
+      if (result.make) {
+        const label = [result.make, result.model, result.trim_level && result.trim_level !== 'Base' ? result.trim_level : '']
+          .filter(Boolean).join(' ').trim();
+        dom.vehicleLabel.textContent = label || dom.vehicleLabel.textContent;
+        dom.fuelPill.textContent = result.fuel_type || dom.fuelPill.textContent;
+        dom.transmissionPill.textContent = result.transmission || dom.transmissionPill.textContent;
+        dom.engineCCDisplay.textContent = result.engine_capacity_cc ? `${result.engine_capacity_cc}cc` : dom.engineCCDisplay.textContent;
+        dom.bodyTypePill.textContent = result.body_type || dom.bodyTypePill.textContent;
+        if (result.crsp_base_price) {
+          dom.basePricePill.textContent = `CRSP Base: KES ${number(result.crsp_base_price)}`;
+          dom.basePricePill.style.display = 'inline-block';
+        }
+      }
+
+      dom.lastUpdated.textContent = new Date().toLocaleString('en-KE', { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+
+      // Stamp the report with a watermark tied to this paid session.
+      injectWatermark(watermarkLabel());
+    }
+
+    // ─── EXPORT CSV ──────────────────────────────────────────────────
+    function exportCSV() {
+      if (!scenarioResult) { showToast('Calculate TCO first','warning'); return; }
+      const yearly = scenarioResult.yearly_breakdown || [];
+      if (!yearly.length) { showToast('No yearly data','warning'); return; }
+      let csv = 'Year,Total Cost,Depreciation,Fuel,Maintenance,Tyres,Running Cost,Insurance,Loan Payment,Loan Interest,Loan Principal,Resale Value\n';
+      yearly.forEach(y => {
+        csv += `${y.year||''},${y.total_cost||0},${y.depreciation||0},${y.fuel||0},${y.maintenance||0},${y.tyres||0},${y.running_cost||0},${y.insurance||0},${y.loan_payment||0},${y.loan_interest||0},${y.loan_principal||0},${y.resale_value||0}\n`;
+      });
+      csv += '\nSummary\n';
+      csv += `Total Cost,${scenarioResult.total_cost||0}\nMonthly Cost,${scenarioResult.monthly_cost||0}\nCost Per KM,${scenarioResult.cost_per_km||0}\nResale Value,${scenarioResult.resale_value||0}\nTotal Interest,${scenarioResult.total_interest||0}\n`;
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `tco-report-${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(link); link.click(); link.remove();
+    }
+
+    // ─── BIND EVENTS ──────────────────────────────────────────────────
+    function bindEvents() {
+      document.getElementById('btnLogin').addEventListener('click', async () => {
+        const email = document.getElementById('authEmail').value.trim();
+        const pwd = document.getElementById('authPassword').value;
+        if (!email || !pwd) { showToast('Enter email and password','warning'); return; }
+        try {
+          await signIn(email, pwd);
+          updateAuthUI();
+          showToast('✅ Signed in! Redirecting to dashboard to pay...','success');
+          // Login never unlocks the calculator directly - payment happens on
+          // the dashboard first, one session per calculator run.
+          setTimeout(() => { redirectToDashboardForPayment(); }, 900);
+        } catch(e) { showToast('❌ '+e.message,'error'); }
+      });
+      document.getElementById('btnSignup').addEventListener('click', async () => {
+        const email = document.getElementById('authEmail').value.trim();
+        const pwd = document.getElementById('authPassword').value;
+        if (!email || !pwd) { showToast('Enter email and password','warning'); return; }
+        if (pwd.length < 6) { showToast('Password min 6 chars','warning'); return; }
+        try { await signUp(email, pwd); showToast('✅ Account created! Check email.','success'); } catch(e) { showToast('❌ '+e.message,'error'); }
+      });
+      document.getElementById('btnSignOut').addEventListener('click', async () => {
+        await signOut(); isUnlocked = false; updateAuthUI(); showToast('Signed out','info'); document.getElementById('makeSelect').disabled = true;
+      });
+
+      document.getElementById('savedReportsList').addEventListener('click', event => {
+        const button = event.target.closest('[data-report-id]');
+        if (button) openSavedReport(button.dataset.reportId);
+      });
+      dom.btnGoToDashboard.addEventListener('click', redirectToDashboardForPayment);
+      dom.btnPayAgain.addEventListener('click', () => {
+        if (redirectTimer) clearInterval(redirectTimer);
+        redirectToDashboardForPayment();
+      });
+
+      dom.makeSelect.addEventListener('change', function() { populateModels(this.value); });
+      dom.modelSelect.addEventListener('change', function() { populateYears(this.value); });
+      dom.yearSelect.addEventListener('change', function() { populateTrims(dom.modelSelect.value); });
+      dom.trimSelect.addEventListener('change', function() { onTrimSelected(this.value); });
+      dom.calculateBtn.addEventListener('click', calculateTCO);
+
+      dom.fuelPriceInput.addEventListener('input', () => {
+        fuelPriceManuallyEdited = true;
+        document.getElementById('fuelPriceHelper').textContent =
+          'Custom price override · calculator will use your entered value';
+      });
+
+      // Fuel type toggle
+      dom.fuelTypeGroup.addEventListener('click', e => {
+        const btn = e.target.closest('.fuel-type-btn');
+        if (!btn) return;
+        dom.fuelTypeGroup.querySelectorAll('.fuel-type-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-pressed','false'); });
+        btn.classList.add('active'); btn.setAttribute('aria-pressed','true');
+        formState.fuelType = btn.dataset.fuel;
+        document.getElementById('fuelTypeHelper').textContent = { petrol:'Petrol: Standard fuel', diesel:'Diesel: More efficient', hybrid:'Hybrid: Combined', electric:'Electric: Zero emissions' }[formState.fuelType] || '';
+        dom.fuelPriceInput.disabled = false;
+        loadCurrentFuelPrice(formState.fuelType);
+      });
+
+      // Purchase type toggle
+      dom.purchaseTypeGroup.addEventListener('click', e => {
+        const btn = e.target.closest('.purchase-type-btn');
+        if (!btn) return;
+        dom.purchaseTypeGroup.querySelectorAll('.purchase-type-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-pressed','false'); });
+        btn.classList.add('active'); btn.setAttribute('aria-pressed','true');
+        formState.purchaseType = btn.dataset.type;
+        dom.financeFields.style.display = formState.purchaseType === 'cash' ? 'none' : 'block';
+        renderVehicleProfile();
+      });
+
+      dom.purchasePrice.addEventListener('input', () => { formState.purchasePriceEditedByUser = true; });
+      dom.loanTermRange.addEventListener('input', () => { dom.valLoanTerm.textContent = dom.loanTermRange.value + ' years'; });
+      dom.interestRateRange.addEventListener('input', () => { dom.valInterestRate.textContent = parseFloat(dom.interestRateRange.value).toFixed(1) + '%'; });
+      dom.mileageRange.addEventListener('input', () => { dom.valMileage.textContent = parseInt(dom.mileageRange.value,10).toLocaleString() + ' km'; });
+      dom.insuranceRange.addEventListener('input', () => { dom.valInsuranceRate.textContent = parseFloat(dom.insuranceRange.value).toFixed(1) + '%'; });
+      dom.maintenanceRange.addEventListener('input', () => { dom.valMaintenance.textContent = 'KES ' + parseFloat(dom.maintenanceRange.value).toFixed(2); });
+      dom.tyreRange.addEventListener('input', () => { dom.valTyre.textContent = 'KES ' + parseFloat(dom.tyreRange.value).toFixed(2); });
+      dom.yearsRange.addEventListener('input', () => { dom.valYears.textContent = dom.yearsRange.value + ' years'; });
+
+      dom.printBtn.addEventListener('click', () => window.print());
+      dom.shareBtn.addEventListener('click', () => {
+        const text = `Auto-D Kenya TCO\nVehicle: ${dom.vehicleLabel.textContent}\nTotal: ${dom.outTotal.textContent}\nMonthly: ${dom.outMonthly.textContent}`;
+        if (navigator.share) navigator.share({ title:'Auto-D TCO', text, url:location.href }).catch(()=>{});
+        else navigator.clipboard.writeText(text+'\n'+location.href).then(()=>showToast('📋 Copied!','success'));
+      });
+      dom.exportBtn.addEventListener('click', exportCSV);
+
+      // Auth check every 30s
+      setInterval(async () => { const s = await getSession(); if (s) session = s; updateAuthUI(); }, 30000);
+    }
+
+    // ─── INIT ─────────────────────────────────────────────────────────
+    async function init() {
+      dom.loadingOverlay.classList.add('active');
+      try {
+        await loadCurrentFuelPrice(formState.fuelType);
+        await getSession();
+        updateAuthUI();
+        if (session) {
+          await loadSavedReports();
+          const requestedReport = new URLSearchParams(location.search).get('viewReport');
+          if (requestedReport) {
+            await openSavedReport(requestedReport);
+          } else {
+            setStatus('info', 'Checking payment status...');
+            await checkUnlockStatus();
+          }
+        } else {
+          dom.makeSelect.disabled = true;
+          setStatus('info','Sign in to continue');
+          showLockOverlay('Sign In Required', 'Sign in above, then you will be sent to the dashboard to pay and unlock this calculator.');
+        }
+        dom.lastUpdated.textContent = new Date().toLocaleDateString('en-KE', { year:'numeric', month:'short', day:'numeric' });
+        dom.financeFields.style.display = 'none';
+        console.log('✅ Auto-D TCO initialized through authenticated ownership API - one payment per saved report');
+      } catch(e) { setStatus('error','Init error: '+e.message); }
+      dom.loadingOverlay.classList.remove('active');
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      bindEvents();
+      init();
+    });
+
+  })();
+</script>
+</body>
+</html>
