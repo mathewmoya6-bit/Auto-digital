@@ -299,40 +299,61 @@ class MpesaService:
         if payment.get("user_id") != user_id:
             raise NotFoundException("Payment not found.")
 
-        # If payment is still pending and STK Push is available, check with M-Pesa
-        if payment.get("status") == self.STATUS_PENDING and self.stk_push:
+        # Query pending payments and previously "completed" payments that
+        # still lack a receipt/unlock. A successful STK query must go through
+        # the same callback handler as Safaricom callbacks so the entitlement
+        # is created as well as the payment row being updated.
+        needs_reconciliation = (
+            payment.get("status") == self.STATUS_PENDING
+            or (
+                payment.get("status") == self.STATUS_COMPLETED
+                and (
+                    not payment.get("mpesa_receipt")
+                    and not payment.get("mpesa_receipt_number")
+                    or payment.get("unlock_status") != "completed"
+                )
+            )
+        )
+        if needs_reconciliation and self.stk_push:
             try:
                 stk_status = await self.stk_push.query_payment(
                     checkout_request_id
                 )
+                result_code = str(stk_status.get("result_code", "2001"))
+                queried_status = stk_status.get("status")
 
-                # Update payment if status changed (synchronous)
-                if stk_status.get("status") != self.STATUS_PENDING:
-                    (
-                        self.supabase
-                        .table("payments")
-                        .update({
-                            "status": stk_status.get("status"),
-                            "result_code": stk_status.get("result_code"),
-                            "result_desc": stk_status.get("result_desc"),
-                            "updated_at": datetime.now(timezone.utc).isoformat(),
-                        })
-                        .eq("id", payment["id"])
-                        .execute()
+                if queried_status == self.STATUS_COMPLETED and result_code == "0":
+                    await self.handle_callback(
+                        checkout_request_id=checkout_request_id,
+                        result_code=result_code,
+                        result_desc=stk_status.get("result_desc", "Safaricom confirmed payment"),
+                        receipt=stk_status.get("receipt"),
+                        amount=stk_status.get("amount"),
+                        phone=stk_status.get("phone"),
+                        transaction_date=stk_status.get("transaction_date"),
+                        callback_payload={"source": "safaricom_stk_query", "response": stk_status},
+                    )
+                elif queried_status in ("failed", "cancelled"):
+                    await self.repository.update_payment_from_callback(
+                        checkout_request_id=checkout_request_id,
+                        result_code=result_code,
+                        result_desc=stk_status.get("result_desc", "Safaricom payment query result"),
+                        callback_payload={"source": "safaricom_stk_query", "response": stk_status},
                     )
 
-                    payment["status"] = stk_status.get("status")
-                    payment["result_desc"] = stk_status.get("result_desc")
+                payment = await self.repository.get_payment_by_checkout_id(
+                    checkout_request_id
+                ) or payment
 
             except Exception as e:
-                logger.warning(f"Failed to check STK status: {e}")
+                logger.exception("Failed to reconcile STK payment status: %s", e)
 
         return {
             "checkout_request_id": checkout_request_id,
             "status": payment.get("status"),
             "amount": payment.get("amount"),
             "phone": payment.get("phone"),
-            "receipt": payment.get("receipt_number"),
+            "receipt": payment.get("mpesa_receipt") or payment.get("mpesa_receipt_number"),
             "created_at": payment.get("created_at"),
             "updated_at": payment.get("updated_at"),
         }
@@ -684,6 +705,13 @@ class MpesaService:
                     expected_amount=updated["amount"],
                 )
 
+                # Record successful entitlement activation separately so a
+                # failed unlock can be safely retried by the status endpoint.
+                self.supabase.table("payments").update({
+                    "unlock_status": "completed",
+                    "unlocked_at": datetime.now(timezone.utc).isoformat(),
+                }).eq("id", updated["id"]).execute()
+
                 logger.info(
                     "Service unlocked for payment %s",
                     checkout_request_id,
@@ -763,26 +791,53 @@ class MpesaService:
     # SERVICE ACCESS
     # ================================================================
 
+    async def reconcile_service_access(
+        self,
+        user_id: str,
+        service_code: str,
+    ) -> Dict[str, Any]:
+        """Reconcile recent pending/confirmed STK payments before reporting locked access."""
+        service = await self.get_service_by_code(service_code)
+        if not service:
+            return {"has_access": False, "status": "service_not_found"}
+
+        access = await self.check_service_access_by_id(user_id, service["id"])
+        if access.get("has_access") or not self.stk_push:
+            return access
+
+        # Limit the recovery work to the five most recent non-failed payments
+        # belonging to this authenticated user and this exact service.
+        response = (
+            self.supabase.table("payments")
+            .select("id,checkout_request_id,status,unlock_status,mpesa_receipt,mpesa_receipt_number,created_at")
+            .eq("user_id", user_id)
+            .eq("service_id", service["id"])
+            .in_("status", ["pending", "completed"])
+            .order("created_at", desc=True)
+            .limit(5)
+            .execute()
+        )
+        for payment in response.data or []:
+            checkout_id = payment.get("checkout_request_id")
+            if not checkout_id:
+                continue
+            try:
+                await self.get_payment_status(checkout_id, user_id)
+                access = await self.check_service_access_by_id(user_id, service["id"])
+                if access.get("has_access"):
+                    return access
+            except Exception:
+                logger.exception("Payment reconciliation failed for payment %s", payment.get("id"))
+
+        return await self.check_service_access_by_id(user_id, service["id"])
+
     async def check_service_access(
         self,
         user_id: str,
         service_code: str,
     ) -> Dict[str, Any]:
 
-        service = await self.get_service_by_code(
-            service_code
-        )
-
-        if not service:
-            return {
-                "has_access": False,
-                "status": "service_not_found",
-            }
-
-        return await self.check_service_access_by_id(
-            user_id,
-            service["id"],
-        )
+        return await self.reconcile_service_access(user_id, service_code)
 
     async def check_service_access_by_id(
         self,
