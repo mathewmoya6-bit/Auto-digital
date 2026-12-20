@@ -769,12 +769,12 @@ class RunningCostService:
         else:
             tyre_class_key = "mid_size_saloon_crossover"
         tyre_class = next((row for row in tyre_rules.get("classes", []) if row.get("vehicle_class") == tyre_class_key), None)
-        tier_key = str(tyre_rules.get("default_tier") or "mid_range")
+        road_key = "rough" if trip_type == "offroad" else "tarmac"
+        tier_key = "premium_all_terrain" if road_key == "rough" else str(tyre_rules.get("default_tier") or "mid_range")
         tier = ((tyre_class or {}).get("tiers") or {}).get(tier_key) or {}
         tyre_per_unit = (float(tier.get("min") or 0) + float(tier.get("max") or 0)) / 2
         fitment = tyre_rules.get("balancing_alignment_per_set") or {}
         fitment_cost = (float(fitment.get("min") or 0) + float(fitment.get("max") or 0)) / 2
-        road_key = "rough" if trip_type == "offroad" else "tarmac"
         life = tyre_rules.get("lifespan_km") or {}
         tyre_lifespan = (float(life.get(f"{road_key}_min") or 0) + float(life.get(f"{road_key}_max") or 0)) / 2
         tyre_set_cost = tyre_per_unit * 4 + fitment_cost if tyre_per_unit > 0 else float(config["tyre_cost_per_set"])
@@ -796,7 +796,8 @@ class RunningCostService:
         if insurance_type in ("third_party", "third-party", "third party"):
             insurance_type = "third_party"
             tpo = insurance_rules.get("third_party_only") or {}
-            annual_base = float(tpo.get("private_annual_min") or config.get("insurance_fixed_amounts", {}).get("third_party", 7500.0))
+            tpo_key = "fleet_3_plus_annual_min" if usage_type == "fleet" else "private_annual_min"
+            annual_base = float(tpo.get(tpo_key) or tpo.get("private_annual_min") or config.get("insurance_fixed_amounts", {}).get("third_party", 7500.0))
             annual_insurance = annual_base + annual_base * (training_levy_rate + pcf_rate) + stamp_duty
             insurance_rate = 0.0
         else:
