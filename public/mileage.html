@@ -433,6 +433,13 @@
  .watermark-overlay{opacity:.11!important}
 }
 </style>
+<style>
+/* Keep archived reports focused on the saved data; suppress blank live-calculator panels. */
+body.legacy-report-view #resultsPanel .result-card:not(#savedReportSummary){display:none!important}
+body.legacy-report-view #savedReportSummary{display:block!important}
+body.legacy-report-view #professionalReportHeader{display:block!important}
+body.legacy-report-view .report-hero{break-inside:avoid;page-break-inside:avoid}
+</style>
 </head>
 <body>
 
@@ -2282,23 +2289,75 @@
                     field('reportGeneratedAt', dateText);
                     setStatus('success', `Saved report ${reference} opened. Viewing a report does not consume a payment.`);
                 } else {
+                    // Legacy records do not contain a full trip snapshot. Render only
+                    // values that were actually persisted; never substitute a fake
+                    // distance, trip total, insurance figure, or five-year projection.
                     const name = [vehicle.make, vehicle.model, vehicle.trim_level].filter(Boolean).join(' ') || 'Vehicle details unavailable';
+                    const annualKm = Number(report.annual_mileage || 0);
+                    const perKm = Number(report.total_cost_per_km || 0);
+                    const annualCost = Number(report.annual_cost || 0);
+                    const monthlyCost = Number(report.monthly_cost || (annualCost / 12));
+                    const componentRates = [
+                        ['Fuel', Number(report.fuel_cost_per_km || 0)],
+                        ['Maintenance & servicing', Number(report.service_cost_per_km || 0)],
+                        ['Tyres', Number(report.tyre_cost_per_km || 0)],
+                        ['Repairs', Number(report.repair_cost_per_km || 0)],
+                        ['Depreciation', Number(report.depreciation_per_km || 0)]
+                    ];
+                    const knownRate = componentRates.reduce((sum, item) => sum + item[1], 0);
+                    const unallocatedRate = Math.max(0, perKm - knownRate);
                     field('reportVehicleName', name);
-                    field('reportFuel', vehicle.fuel || '—');
-                    field('reportEngine', vehicle.engine_capacity_cc || vehicle.engine_capacity || '—');
+                    field('reportFuel', vehicle.fuel || vehicle.fuel_type || '—');
+                    field('reportEngine', vehicle.engine_capacity_cc ? `${formatNumber(vehicle.engine_capacity_cc)}cc` : (vehicle.engine_capacity || '—'));
                     field('reportTransmission', vehicle.transmission || '—');
-                    field('reportDistance', 'Not stored in this older report');
-                    field('reportAnnualUsage', `${formatNumber(report.annual_mileage || 0)} km`);
-                    field('reportPerKm', `KES ${formatCurrency(report.total_cost_per_km || 0)}`);
-                    field('reportTotalCost', 'Not stored');
-                    field('reportAnnualCost', `KES ${formatCurrency(report.annual_cost || 0)}`);
-                    const summary = document.getElementById('savedReportSummary') || document.createElement('div');
+                    field('reportDistance', 'Not recorded in original report');
+                    field('reportAnnualUsage', `${formatNumber(annualKm)} km`);
+                    field('reportPerKm', `KES ${formatCurrency(perKm)}`);
+                    field('reportTotalCost', 'Not recorded');
+                    field('reportAnnualCost', `KES ${formatCurrency(annualCost)}`);
+                    const summary = document.getElementById('savedReportSummary') || document.createElement('section');
                     summary.id = 'savedReportSummary';
                     summary.className = 'result-card';
-                    summary.innerHTML = `<div class="card-title">📄 Archived report ${escapeHTML(reference)} <span class="badge">Legacy summary</span></div><div class="cost-grid"><div class="cost-item"><span class="label">Cost per km</span><span class="value">KES ${escapeHTML(formatCurrency(report.total_cost_per_km || 0))}</span></div><div class="cost-item"><span class="label">Annual cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.annual_cost || 0))}</span></div><div class="cost-item"><span class="label">Monthly cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.monthly_cost || 0))}</span></div><div class="cost-item"><span class="label">Annual mileage</span><span class="value">${escapeHTML(formatNumber(report.annual_mileage || 0))} km</span></div></div><p class="report-section-note">This historical record predates full report snapshots. These figures are the original saved values; missing detail cannot be reconstructed reliably.</p>`;
+                    const componentRows = componentRates.map(([label, rate]) =>
+                        `<div class="cost-item"><span class="label">${escapeHTML(label)} · per km</span><span class="value">KES ${escapeHTML(formatCurrency(rate))}</span></div>`
+                    ).join('');
+                    const allocationRow = unallocatedRate > 0
+                        ? `<div class="cost-item"><span class="label">Unallocated historical balance · per km</span><span class="value">KES ${escapeHTML(formatCurrency(unallocatedRate))}</span></div>`
+                        : '';
+                    summary.innerHTML = `
+                        <div class="card-title">📄 Archived mileage report <span class="badge">Original saved figures</span></div>
+                        <div class="cost-grid">
+                            <div class="cost-item total-item"><span class="label">Total cost per km</span><span class="value">KES ${escapeHTML(formatCurrency(perKm))}</span></div>
+                            <div class="cost-item total-item"><span class="label">Annual running cost</span><span class="value">KES ${escapeHTML(formatCurrency(annualCost))}</span></div>
+                            <div class="cost-item"><span class="label">Monthly running cost</span><span class="value">KES ${escapeHTML(formatCurrency(monthlyCost))}</span></div>
+                            <div class="cost-item"><span class="label">Annual usage</span><span class="value">${escapeHTML(formatNumber(annualKm))} km</span></div>
+                        </div>
+                        <h3 style="margin:18px 0 8px;color:var(--amber);font:600 12px 'Space Grotesk',sans-serif;">Saved running-cost components</h3>
+                        <div class="cost-grid">${componentRows}${allocationRow}</div>
+                        <p class="report-section-note">The original database record did not retain the assessed trip distance, trip total, insurance allocation, detailed yearly projection, or full calculation snapshot. The unallocated balance is shown separately and is not labelled as insurance. No missing values have been estimated or fabricated.</p>
+                        <p class="report-section-note">Original calculation timestamp: ${escapeHTML(dateText)} · Vehicle record: ${escapeHTML(name)}.</p>`;
                     const hero = document.getElementById('professionalReportHeader');
                     if (hero && summary.parentElement !== el.resultsPanel) el.resultsPanel.insertBefore(summary, hero.nextSibling);
-                    setStatus('success', `Archived summary ${reference} opened. This older report did not save a full calculation snapshot.`);
+                    document.body.classList.add('legacy-report-view');
+                    injectWatermark(watermarkLabel());
+                    const resultsHost = el.resultsPanel;
+                    let footer = document.getElementById('mileageReportBrandFooter');
+                    if (footer) footer.remove();
+                    let qrMarkup = '';
+                    try {
+                        if (typeof qrcode === 'function') {
+                            const qr = qrcode(0, 'M');
+                            qr.addData('https://auto-d.meipressgroup.com');
+                            qr.make();
+                            qrMarkup = qr.createSvgTag(4, 2);
+                        }
+                    } catch (qrError) { console.warn('Archived mileage report QR generation unavailable:', qrError); }
+                    footer = document.createElement('footer');
+                    footer.id = 'mileageReportBrandFooter';
+                    footer.className = 'mileage-report-footer';
+                    footer.innerHTML = '<div class="footer-copy"><div class="footer-brand">AUTO-D KENYA</div><strong>VEHICLE MILEAGE &amp; RUNNING COST REPORT</strong><br>Historical report · Original saved values only · Not an inspection certificate.<br><span>Report reference: ' + escapeHTML(reference) + '</span><br>Scan to visit auto-d.meipressgroup.com</div><div class="mileage-report-qr" aria-label="QR code linking to Auto-D Kenya website">' + qrMarkup + '</div>';
+                    if (resultsHost) resultsHost.appendChild(footer);
+                    setStatus('success', `Archived report ${reference} opened. Original saved figures are displayed; unavailable historical details are clearly identified.`);
                 }
                 document.getElementById('professionalReportHeader')?.scrollIntoView({behavior:'smooth',block:'start'});
             }
