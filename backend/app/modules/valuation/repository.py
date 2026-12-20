@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 CRSP_TABLE = "vehicle_crsp"
 VALUATION_RPC = "calculate_vehicle_valuation"
+PAID_VALUATION_RPC = "calculate_paid_vehicle_valuation"
 
 
 class RepositoryError(Exception):
@@ -130,6 +131,12 @@ class ValuationRepository:
         accident_status: str,
         location_name: str,
         profit_margin_percent: float,
+        user_id: str | None = None,
+        trim_level: str | None = None,
+        fuel_type: str | None = None,
+        transmission: str | None = None,
+        engine_capacity: str | None = None,
+        registration: str | None = None,
     ) -> ValuationResultRow:
 
         # PostgreSQL function signature expects:
@@ -167,21 +174,29 @@ class ValuationRepository:
                 profit_margin_percent,
             )
 
-            response = self.supabase.rpc(
-                VALUATION_RPC,
-                {
-                    "p_vehicle_crsp_id": int(crsp_id),
-                    "p_manufacture_year": int(manufacture_year),
-                    "p_mileage_km": mileage_integer,
-                    "p_vehicle_type": str(vehicle_type),
-                    "p_condition_name": str(condition_name),
-                    "p_accident_status": str(accident_status),
-                    "p_location_name": str(location_name),
-                    "p_profit_margin_percent": float(
-                        profit_margin_percent
-                    ),
-                },
-            ).execute()
+            rpc_name = VALUATION_RPC
+            rpc_args = {
+                "p_vehicle_crsp_id": int(crsp_id),
+                "p_manufacture_year": int(manufacture_year),
+                "p_mileage_km": mileage_integer,
+                "p_vehicle_type": str(vehicle_type),
+                "p_condition_name": str(condition_name),
+                "p_accident_status": str(accident_status),
+                "p_location_name": str(location_name),
+                "p_profit_margin_percent": float(profit_margin_percent),
+            }
+            if user_id:
+                rpc_name = PAID_VALUATION_RPC
+                rpc_args.update({
+                    "p_user_id": str(user_id),
+                    "p_trim_level": trim_level,
+                    "p_fuel_type": fuel_type,
+                    "p_transmission": transmission,
+                    "p_engine_capacity": engine_capacity,
+                    "p_registration": registration,
+                })
+
+            response = self.supabase.rpc(rpc_name, rpc_args).execute()
 
         except Exception as exc:
             logger.exception(
