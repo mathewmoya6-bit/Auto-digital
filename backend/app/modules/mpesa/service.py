@@ -605,6 +605,23 @@ class MpesaService:
                 callback_payload,
             )
 
+        # A successful result is not sufficient to grant access. Both the
+        # callback and status-poll reconciliation paths must have the
+        # Safaricom receipt, amount and phone before any entitlement is issued.
+        if str(result_code) == "0" and not all([
+            receipt,
+            amount is not None,
+            phone,
+        ]):
+            logger.error(
+                "Rejecting incomplete successful payment confirmation | checkout=%s",
+                mask_sensitive(checkout_request_id),
+            )
+            return {
+                "status": "rejected",
+                "message": "Successful payment confirmation is missing receipt, amount or phone metadata.",
+            }
+
         # --------------------------------------------------------
         # Validate phone
         # --------------------------------------------------------
