@@ -442,6 +442,14 @@
             <div id="customerReports"><span class="loading"><span class="spinner"></span> Loading saved reports...</span></div>
         </div>
 
+        <div class="card" id="customerOwnershipReportsCard">
+            <div class="card-header">
+                <div class="card-title">🚗 My Ownership Cost Reports <span class="badge">Saved</span></div>
+                <button class="btn btn-sm btn-outline" id="refreshOwnershipReportsBtn"><i class="fas fa-sync-alt"></i> Refresh</button>
+            </div>
+            <div id="customerOwnershipReports"><span class="loading"><span class="spinner"></span> Loading saved ownership reports...</span></div>
+        </div>
+
         <div class="card">
             <div class="card-header">
                 <div class="card-title">📜 Payment History <span class="badge">Recent</span></div>
@@ -477,7 +485,7 @@
     const SERVICE_PAGES = {
         'valuation': '/valuation.html',
         'mileage': '/mileage.html',
-        'ownership': '/ownership.html',
+        'ownership': '/ownership-cost.html',
         'vehicle-history': '/vehicle-history.html',
         'insurance': '/insurance.html',
         'scrap': '/scrap.html'
@@ -646,6 +654,7 @@
         renderTabs(allServices);
         loadHistory();
         await loadCustomerReports();
+        await loadOwnershipReports();
         setStatus('✅ Ready', 'success');
 
         authCheckComplete = true;
@@ -827,6 +836,41 @@
         } catch (error) {
             console.error('Mileage report archive error:', error);
             target.innerHTML = `<div class="empty-state"><div class="empty-title">Unable to load reports</div><p>${String(error.message || 'Please try again.').replace(/[&<>"]/g, '')}</p><a class="btn btn-outline btn-sm" href="/mileage.html#saved-reports">Open mileage reports</a></div>`;
+        }
+    }
+
+    // ─── CUSTOMER OWNERSHIP REPORT ARCHIVE ───────────────────────
+    async function loadOwnershipReports() {
+        const target = document.getElementById('customerOwnershipReports');
+        if (!target) return;
+        if (!isAuthenticated || !currentUser) {
+            target.textContent = 'Please sign in to view your saved reports.';
+            return;
+        }
+        try {
+            const client = initSupabase();
+            const { data: { session } } = await client.auth.getSession();
+            if (!session?.access_token) throw new Error('Your login session has expired.');
+            const response = await fetch(`${API_BASE}/ownership/reports`, {
+                headers: { 'Authorization': `Bearer ${session.access_token}`, 'Accept': 'application/json' }
+            });
+            const payload = await response.json();
+            if (!response.ok) throw new Error(payload.detail || 'Could not load ownership reports.');
+            const reports = payload.reports || [];
+            if (!reports.length) {
+                target.innerHTML = '<div class="empty-state"><div class="empty-icon">🚗</div><div class="empty-title">No saved ownership reports yet</div><p>Complete a paid ownership cost calculation and your report will appear here.</p></div>';
+                return;
+            }
+            const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+            target.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Report</th><th>Date</th><th>Action</th></tr></thead><tbody>' +
+                reports.map(report => {
+                    const date = report.created_at ? new Date(report.created_at).toLocaleString('en-KE') : '—';
+                    const viewUrl = `/ownership-cost.html?viewReport=${encodeURIComponent(report.id)}`;
+                    return `<tr><td>${safe(report.title || 'Ownership Cost Report')}</td><td>${safe(date)}</td><td><a class="btn btn-primary btn-sm" href="${viewUrl}">View saved report</a></td></tr>`;
+                }).join('') + '</tbody></table></div>';
+        } catch (error) {
+            console.error('Ownership report archive error:', error);
+            target.innerHTML = `<div class="empty-state"><div class="empty-title">Unable to load ownership reports</div><p>${String(error.message || 'Please try again.').replace(/[&<>"]/g, '')}</p><a class="btn btn-outline btn-sm" href="/ownership-cost.html">Open ownership calculator</a></div>`;
         }
     }
 
@@ -1036,6 +1080,7 @@
         renderTabs(allServices);
         await loadHistory();
         await loadCustomerReports();
+        await loadOwnershipReports();
         showToast('🔄 Dashboard refreshed', 'info');
     };
 
@@ -1267,6 +1312,7 @@
         payBtn.addEventListener('click', initiatePayment);
         refreshHistoryBtn.addEventListener('click', window.refresh);
         document.getElementById('refreshReportsBtn')?.addEventListener('click', loadCustomerReports);
+        document.getElementById('refreshOwnershipReportsBtn')?.addEventListener('click', loadOwnershipReports);
 
         checkAuthAndLoad();
     });
