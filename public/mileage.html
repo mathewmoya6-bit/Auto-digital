@@ -1400,6 +1400,7 @@
                     if (data) {
                         const v = data;
                         console.log(`Loaded exact CRSP variant: ${v.make} ${v.model} ${v.engine_capacity_cc || v.engine_capacity}cc (#${v.crsp_id})`);
+                        setStatus('success', `Vehicle details loaded: ${v.make} ${v.model}`);
                         return {
                             variant_id: v.crsp_id,
                             make_id: v.make_id,
@@ -1423,6 +1424,7 @@
                             manufacture_year: v.manufacture_year
                         };
                     }
+                    setStatus('warning', 'No matching vehicle details were found for this selection.');
                     return null;
                 } catch (error) {
                     console.error('Error loading variant details:', error);
@@ -2364,6 +2366,15 @@
 
                     const variant = await loadVariantDetails(crspId);
                     if (variant) {
+                        const normalize = value => String(value || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+                        if (normalize(variant.make_name) !== normalize(el.makeSelect.value) ||
+                            normalize(variant.model_name) !== normalize(el.modelSelect.value)) {
+                            currentVariantData = null;
+                            el.calculateBtn.disabled = true;
+                            setStatus('error', 'Vehicle data mismatch. Please reselect the make and model; no calculation has been run.');
+                            showToast('Selected vehicle does not match the CRSP record. Please reselect it.', 'error');
+                            return;
+                        }
                         currentVariantData = variant;
                         await refreshCRSPReference(crspId, variant);
                         await loadCurrentFuelPrice(variant.fuel_type_name || crspReferenceData?.fuel || 'petrol');
