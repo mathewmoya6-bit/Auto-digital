@@ -4,7 +4,7 @@
 # ================================================================
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core.database import get_supabase
@@ -108,7 +108,33 @@ class MpesaRepository:
             update["paid_phone"] = phone
 
         if transaction_date:
-            update["transaction_date"] = transaction_date
+            # Safaricom STK callbacks send TransactionDate as YYYYMMDDHHMMSS
+            # (Kenya local time), while payments.transaction_date is a
+            # PostgreSQL timestamptz column. Normalize before writing.
+            raw_transaction_date = str(transaction_date).strip()
+            try:
+                if raw_transaction_date.isdigit() and len(raw_transaction_date) == 14:
+                    kenya_tz = timezone(timedelta(hours=3))
+                    parsed_transaction_date = datetime.strptime(
+                        raw_transaction_date, "%Y%m%d%H%M%S"
+                    ).replace(tzinfo=kenya_tz)
+                    update["transaction_date"] = parsed_transaction_date.astimezone(
+                        timezone.utc
+                    ).isoformat()
+                else:
+                    parsed_transaction_date = datetime.fromisoformat(
+                        raw_transaction_date.replace("Z", "+00:00")
+                    )
+                    if parsed_transaction_date.tzinfo is None:
+                        parsed_transaction_date = parsed_transaction_date.replace(
+                            tzinfo=timezone.utc
+                        )
+                    update["transaction_date"] = parsed_transaction_date.astimezone(
+                        timezone.utc
+                    ).isoformat()
+            except (TypeError, ValueError):
+                logger.exception("Invalid Safaricom transaction date; rejecting callback update")
+                raise ValueError("Invalid M-Pesa transaction date")
 
         logger.info(
             "Updating payment %s with %s",
