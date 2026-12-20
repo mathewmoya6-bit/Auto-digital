@@ -612,10 +612,18 @@ class MpesaService:
         # A successful result is not sufficient to grant access. Both the
         # callback and status-poll reconciliation paths must have the
         # Safaricom receipt, amount and phone before any entitlement is issued.
+        # Safaricom's STK Query response does not include PhoneNumber.
+        # For a query result, the checkout ID is already bound to the
+        # server-created payment and its stored phone; require provider
+        # receipt + amount and validate the amount below. Webhook callbacks
+        # still require the callback phone metadata.
+        query_reconciliation = (
+            (callback_payload or {}).get("source") == "safaricom_stk_query"
+        )
         if str(result_code) == "0" and not all([
             receipt,
             amount is not None,
-            phone,
+            phone or query_reconciliation,
         ]):
             logger.error(
                 "Rejecting incomplete successful payment confirmation | checkout=%s",
