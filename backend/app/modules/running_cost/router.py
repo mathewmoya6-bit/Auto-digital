@@ -28,7 +28,7 @@ router = APIRouter(tags=["Running Cost"])
 
 async def require_paid_mileage_session(user_id: str) -> None:
     """Enforce the paid mileage entitlement at the API boundary, not only in the UI."""
-    access = await MpesaService().check_service_access(
+    access = await MpesaService().reconcile_service_access(
         user_id=user_id,
         service_code="mileage",
     )
