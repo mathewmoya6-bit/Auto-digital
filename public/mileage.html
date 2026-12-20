@@ -665,6 +665,14 @@
                     <div class="env-grid" id="envGrid"></div>
                 </div>
 
+                <!-- Kenyan cost benchmark assumptions -->
+                <div class="result-card" id="kenyaBenchmarkCard">
+                    <div class="card-title">🇰🇪 Kenyan Cost Benchmarks <span class="badge">Planning reference</span></div>
+                    <div id="kenyaBenchmarkDetails" class="rec-list">
+                        <div class="rec-item info"><span class="icon">📊</span><span class="rec-text">Benchmark assumptions will appear after calculation.</span></div>
+                    </div>
+                </div>
+
                 <!-- Recommendations -->
                 <div class="result-card">
                     <div class="card-title">💡 Smart Recommendations <span class="badge">AI</span></div>
@@ -1967,6 +1975,21 @@
 
                 el.tripTotal.textContent = formatCurrency(tripTotal);
                 el.tripSub.textContent = `at ${formatCurrency(tripCostPerKm)} KES/km over ${formatNumber(distance)} km`;
+
+                const benchmark = result.cost_benchmarks || {};
+                const aa = benchmark.aa_reference;
+                const benchmarkRows = [
+                    ['Tyre benchmark', benchmark.tyre_set_cost_kes ? `KES ${formatCurrency(benchmark.tyre_set_cost_kes)} per set · ${formatNumber(benchmark.tyre_lifespan_km)} km · ${benchmark.tyre_tier || 'mid-range'}` : 'Fallback estimate'],
+                    ['Insurance benchmark', benchmark.annual_insurance_kes ? `KES ${formatCurrency(benchmark.annual_insurance_kes)} per year · rate ${(Number(benchmark.insurance_rate || 0) * 100).toFixed(2)}%` : 'Fallback estimate'],
+                    ['Servicing benchmark', benchmark.maintenance_estimate_per_km ? `KES ${formatCurrency(benchmark.maintenance_estimate_per_km)} per km · ${benchmark.service_class || 'standard'}` : 'Fallback estimate'],
+                    ['AA Kenya comparison', aa ? `KES ${formatCurrency(aa.rate_per_km)} per km reference · engine band ${aa.engine_cc_min}–${aa.engine_cc_max}cc` : 'No AA band for this engine size']
+                ];
+                const benchmarkEl = document.getElementById('kenyaBenchmarkDetails');
+                if (benchmarkEl) {
+                    benchmarkEl.innerHTML = benchmarkRows.map(([label, value]) =>
+                        `<div class="rec-item info"><span class="icon">📌</span><span class="rec-text"><strong>${escapeHTML(label)}:</strong> ${escapeHTML(value)}</span></div>`
+                    ).join('') + `<div class="rec-item info"><span class="icon">ℹ️</span><span class="rec-text">${escapeHTML(benchmark.source_note || 'Planning estimates; confirm current supplier and insurer quotes.')}. AA figure is comparison-only and is not included in the calculated total.</span></div>`;
+                }
 
                 const tripComponents = { 'Fuel': fuelCost, 'Maintenance & Repairs': serviceCost, 'Tyres': tyreCost, 'Insurance': insuranceCost, 'Depreciation': depreciationCost };
                 let tripHtml = '';
