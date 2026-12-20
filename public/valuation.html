@@ -156,6 +156,8 @@
             gap: 28px;
             align-items: start;
         }
+        .report-view-mode .main-grid { grid-template-columns: 1fr; }
+        .report-view-mode .calculator-panel { display: none !important; }
         @media (max-width: 1024px) { .main-grid { grid-template-columns: 1fr; } }
         .calculator-panel {
             background: var(--bg-panel);
@@ -3108,7 +3110,12 @@
                         // field is usable, and is routed back to the
                         // dashboard to sign in / pay.
                         await this.checkAuth();
-                        await this.refreshAccessGate();
+                        const savedReportId = new URLSearchParams(window.location.search).get('report');
+                        if (savedReportId) {
+                            await this.loadSavedReport(savedReportId);
+                        } else {
+                            await this.refreshAccessGate();
+                        }
 
                         // Render photo grid
                         this.ui.renderPhotoGrid(this.state.photos);
@@ -3133,6 +3140,32 @@
                     } finally {
                         this.ui.hideLoadingBar();
                     }
+                }
+
+                async loadSavedReport(reportId) {
+                    const response = await this.api.get(\`${CONFIG.ENDPOINTS.REPORTS}/${encodeURIComponent(reportId)}\`);
+                    const payload = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        const detail = payload.detail;
+                        throw new Error(typeof detail === 'string' ? detail : 'Unable to retrieve this saved report.');
+                    }
+                    if (payload.report_type !== 'valuation' || !payload.content?.data?.valuation) {
+                        throw new Error('This saved record is not an Instant Vehicle Valuation report.');
+                    }
+                    const vehicle = payload.content.data.vehicle || {};
+                    const formData = {
+                        make: vehicle.make || '', model: vehicle.model || '', trim: vehicle.trim || '',
+                        year: vehicle.year || '', mileage: vehicle.mileage || 0,
+                        condition: vehicle.condition || '', location: vehicle.location || '',
+                        fuel_type: vehicle.fuel_type || '', transmission: vehicle.transmission || '',
+                        engine_capacity: vehicle.engine_capacity || ''
+                    };
+                    document.body.classList.add('report-view-mode');
+                    this.state.hasAccess = false;
+                    this.state.credits = 0;
+                    this.ui.hideAccessGate();
+                    this.ui.showValuationResult(payload.content, vehicle.registration || 'SAVED REPORT', formData);
+                    this.ui.setStatus('success', \`Saved report \${payload.content.data.report?.report_number || ''} — read-only view\`);
                 }
 
                 // ─── ACCESS GATE ORCHESTRATION ─────────────────────────
