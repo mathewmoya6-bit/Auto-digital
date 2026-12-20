@@ -687,3 +687,63 @@ async def mpesa_root():
         "status": "running",
         "version": "2.0",
     }
+
+# ================================================================
+# Single-calculation service session endpoints
+# ================================================================
+
+class ServiceSessionRequest(BaseModel):
+    service: str
+
+
+@router.get("/payments/unlock-status")
+async def payment_unlock_status(
+    service: str,
+    current_user: dict = Depends(get_current_user),
+    mpesa_service: MpesaService = Depends(get_mpesa_service),
+):
+    """Check whether the signed-in user has an active paid service session."""
+    access = await mpesa_service.check_service_access(
+        user_id=current_user["id"],
+        service_code=service,
+    )
+    return {
+        "unlocked": bool(access.get("has_access")),
+        "is_unlocked": bool(access.get("has_access")),
+        "status": access.get("status"),
+        "expires_at": access.get("expires_at"),
+    }
+
+
+@router.post("/payments/consume-session")
+async def consume_payment_session(
+    request: ServiceSessionRequest,
+    current_user: dict = Depends(get_current_user),
+    mpesa_service: MpesaService = Depends(get_mpesa_service),
+):
+    """Consume one active service entitlement after a successful calculation."""
+    service = await mpesa_service.get_service_by_code(request.service)
+    if not service:
+        raise HTTPException(status_code=404, detail="Paid service not found")
+
+    access = await mpesa_service.check_service_access_by_id(
+        user_id=current_user["id"],
+        service_id=service["id"],
+    )
+    if not access.get("has_access"):
+        raise HTTPException(status_code=409, detail="No active paid session to consume")
+
+    now = datetime.now(timezone.utc).isoformat()
+    result = (
+        mpesa_service.supabase.table("user_services")
+        .update({"status": mpesa_service.ACCESS_EXPIRED, "expires_at": now, "updated_at": now})
+        .eq("user_id", current_user["id"])
+        .eq("service_id", service["id"])
+        .eq("status", mpesa_service.ACCESS_ACTIVE)
+        .select("id,status")
+        .execute()
+    )
+    if not result.data:
+        raise HTTPException(status_code=409, detail="Paid session was already consumed")
+
+    return {"consumed": True, "status": "expired", "service": request.service}
