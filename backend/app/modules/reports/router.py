@@ -16,25 +16,17 @@ report_service = ReportService()
 
 @router.get(
     "/valuation/{vehicle_id}",
-    summary="Generate Vehicle Valuation Report",
-    description="Generate a valuation report using a paid M-Pesa transaction."
+    summary="Legacy valuation report endpoint (retired)",
 )
 async def generate_valuation_report(
     vehicle_id: str,
-    payment_id: str = Query(..., description="UUID of the successful payment"),
+    payment_id: str = Query(..., description="Legacy payment identifier"),
     current_user: dict = Depends(get_current_user),
 ):
-    try:
-        return await report_service.generate_valuation_report(
-            vehicle_id=vehicle_id,
-            payment_id=payment_id,
-            user_id=current_user["id"],
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="This legacy report endpoint is retired. Instant Vehicle Value reports are generated and saved automatically by the paid calculator, then retrieved from your customer dashboard.",
+    )
 
 
 @router.get(
