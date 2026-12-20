@@ -194,6 +194,23 @@ class ValuationEngine:
             .lower()
         )
 
+        # Prefer the exact catalogue CRSP id selected by the customer. This
+        # prevents same-name trims/variants from being silently substituted.
+        if req.crsp_id is not None:
+            selected = [candidate for candidate in candidates if candidate.crsp_id == req.crsp_id]
+            if not selected:
+                raise ValuationEngineError(
+                    "The selected vehicle variant is no longer available in the CRSP schedule. Please reselect the trim.",
+                    status_code=422,
+                )
+            chosen = selected[0]
+            if requested_trim and (chosen.trim_level or "").strip().lower() != requested_trim:
+                raise ValuationEngineError(
+                    "The selected CRSP variant does not match the selected trim. Please reselect the vehicle variant.",
+                    status_code=422,
+                )
+            return chosen
+
         # --------------------------------------------------------------
         # 1. Exact trim + exact year
         # --------------------------------------------------------------
