@@ -74,6 +74,7 @@ class ValuationRequest(BaseModel):
     previous_owners: int = Field(
         default=1,
         ge=0,
+        description="Recorded in the report for context; not independently used as a price adjustment.",
     )
 
     location: str = Field(
