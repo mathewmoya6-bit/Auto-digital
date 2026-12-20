@@ -3317,13 +3317,13 @@
                         if (!app.state.isAuthenticated || !app.state.hasAccess) return;
                         const trim = e.target.value;
                         if (trim) {
-                            const selectedTrim = app.state.allTrims.find(t => t.trim === trim);
+                            const selectedTrim = app.state.allTrims.find(t => String(t.crsp_id) === String(trim));
                             if (selectedTrim) {
                                 app.state.currentVariant = selectedTrim;
                                 this.displayVehicleInfo(
                                     this.elements.makeSelect?.value || '',
                                     this.elements.modelSelect?.value || '',
-                                    trim,
+                                    selectedTrim.trim,
                                     selectedTrim
                                 );
                                 const fuelGuess = app.normalizeFuelType(selectedTrim.fuel);
@@ -3626,8 +3626,10 @@
                         const unique = {};
                         filtered.forEach(item => {
                             const trim = item.trim_level || 'Base';
-                            if (!unique[trim]) {
-                                unique[trim] = {
+                            const key = [item.crsp_id, trim, item.engine_capacity, item.fuel, item.transmission, item.drive_config].join('|');
+                            if (!unique[key]) {
+                                unique[key] = {
+                                    crsp_id: item.crsp_id,
                                     trim: trim,
                                     engine_capacity: item.engine_capacity,
                                     fuel: item.fuel,
@@ -3645,11 +3647,12 @@
                             select.innerHTML = '<option value="">Select Trim...</option>';
                             this.state.allTrims.forEach(trim => {
                                 const opt = document.createElement('option');
-                                opt.value = trim.trim;
+                                opt.value = String(trim.crsp_id);
                                 let label = trim.trim;
                                 if (trim.engine_capacity) label += ` · ${trim.engine_capacity}`;
                                 if (trim.fuel) label += ` · ${trim.fuel}`;
                                 if (trim.transmission) label += ` · ${trim.transmission}`;
+                                if (trim.drive_config) label += ` · ${trim.drive_config}`;
                                 opt.dataset.engine = trim.engine_capacity || '';
                                 opt.dataset.fuel = trim.fuel || '';
                                 opt.dataset.transmission = trim.transmission || '';
@@ -3789,7 +3792,7 @@
                         this.ui.showToast('⚠️ Some photos were flagged — valuation will proceed with a warning on the report', 'warning');
                     }
 
-                    const selectedTrim = this.state.allTrims.find(t => t.trim === trimValue);
+                    const selectedTrim = this.state.allTrims.find(t => String(t.crsp_id) === String(trimValue));
                     if (!selectedTrim) {
                         this.ui.showToast('Failed to load trim details', 'error');
                         return;
@@ -3799,7 +3802,7 @@
                     this.ui.displayVehicleInfo(
                         this.ui.elements.makeSelect?.value || '',
                         this.ui.elements.modelSelect?.value || '',
-                        trimValue,
+                        selectedTrim.trim,
                         selectedTrim
                     );
 
@@ -3830,7 +3833,8 @@
                     const formData = {
                         make: makeValue,
                         model: modelValue,
-                        trim: trimValue,
+                        trim: selectedTrim.trim,
+                        crsp_id: selectedTrim.crsp_id,
                         year: year,
                         mileage: parseFloat(this.ui.elements.mileageInput?.value) || 50000,
                         condition: this.ui.elements.conditionSelect?.value || 'good',
