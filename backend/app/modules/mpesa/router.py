@@ -752,7 +752,6 @@ async def consume_payment_session(
         .eq("user_id", current_user["id"])
         .eq("service_id", service["id"])
         .eq("status", mpesa_service.ACCESS_ACTIVE)
-        .select("id,status")
         .execute()
     )
     if not result.data:
