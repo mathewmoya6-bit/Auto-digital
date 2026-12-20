@@ -17,6 +17,7 @@ CREATE OR REPLACE FUNCTION public.calculate_paid_vehicle_valuation(
     p_fuel_type character varying,
     p_transmission character varying,
     p_engine_capacity character varying,
+    p_previous_owners integer,
     p_registration character varying
 )
 RETURNS TABLE(
@@ -149,6 +150,8 @@ BEGIN
                 'fuel_type', p_fuel_type,
                 'transmission', p_transmission,
                 'engine_capacity', p_engine_capacity,
+                'vehicle_type', p_vehicle_type,
+                'previous_owners', p_previous_owners,
                 'registration', p_registration
             ),
             'valuation', jsonb_build_object(
@@ -244,13 +247,15 @@ $function$;
 REVOKE ALL ON FUNCTION public.calculate_paid_vehicle_valuation(
     uuid, bigint, integer, integer, character varying, character varying,
     character varying, character varying, numeric, character varying,
-    character varying, character varying, character varying, character varying
+    character varying, character varying, character varying, character varying,
+    integer, character varying
 ) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.calculate_paid_vehicle_valuation(
     uuid, bigint, integer, integer, character varying, character varying,
     character varying, character varying, numeric, character varying,
-    character varying, character varying, character varying, character varying
+    character varying, character varying, character varying, character varying,
+    integer, character varying
 ) TO service_role;
 
 
