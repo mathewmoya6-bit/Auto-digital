@@ -332,10 +332,24 @@ class ValuationEngine:
             accident_key.upper(),
         )
 
-        vehicle_type = (
-            (req.vehicle_type or "sedan")
-            .strip()
-            .upper()
+        # The selected CRSP row is authoritative for the vehicle body
+        # category and variant specifications. Use its body type for the
+        # depreciation schedule rather than trusting an editable browser field.
+        body = (crsp.body_type or "").strip().lower()
+        body_type_map = (
+            ("suv", "SUV"), ("crossover", "SUV"),
+            ("hatchback", "HATCHBACK"), ("hatch", "HATCHBACK"),
+            ("wagon", "WAGON"), ("estate", "WAGON"),
+            ("pickup", "PICKUP"), ("pick-up", "PICKUP"),
+            ("van", "VAN"), ("minivan", "VAN"),
+            ("truck", "TRUCK"), ("lorry", "TRUCK"),
+            ("coupe", "COUPE"), ("convertible", "CONVERTIBLE"),
+            ("cabriolet", "CONVERTIBLE"), ("motorcycle", "MOTORCYCLE"),
+            ("motorbike", "MOTORCYCLE"), ("sedan", "SEDAN"), ("saloon", "SEDAN"),
+        )
+        vehicle_type = next(
+            (mapped for token, mapped in body_type_map if token in body),
+            (req.vehicle_type or "sedan").strip().upper(),
         )
 
         location = (
@@ -358,9 +372,9 @@ class ValuationEngine:
                 ),
                 user_id=user_id,
                 trim_level=req.trim,
-                fuel_type=req.fuel_type,
-                transmission=req.transmission,
-                engine_capacity=req.engine_capacity,
+                fuel_type=crsp.fuel or req.fuel_type,
+                transmission=crsp.transmission or req.transmission,
+                engine_capacity=crsp.engine_capacity or req.engine_capacity,
                 registration=req.registration,
                 previous_owners=req.previous_owners,
             )
