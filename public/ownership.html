@@ -224,7 +224,7 @@
       <div class="panel-label"><span class="num">01</span> Vehicle Selection</div>
       <div class="form-group"><label for="makeSelect">Vehicle Make</label><select id="makeSelect" disabled><option value="">Sign in and pay to load makes</option></select></div>
       <div class="form-group"><label for="modelSelect">Vehicle Model</label><select id="modelSelect" disabled><option value="">Select a make first</option></select></div>
-      <div class="form-group"><label for="yearSelect">Manufacture Year</label><select id="yearSelect" disabled><option value="">Select a model first</option></select></div>
+      <div class="form-group"><label for="yearSelect">Manufacture Year</label><select id="yearSelect" disabled><option value="">Select a model first</option></select><small class="form-hint">Select the vehicle manufacture year. CRSP base pricing uses its 2025 reference data.</small></div>
       <div class="form-group"><label for="trimSelect">Vehicle Trim / Variant</label><select id="trimSelect" disabled><option value="">Select a year first</option></select></div>
 
       <div class="crsp-info" id="crspInfo">
@@ -625,15 +625,12 @@
       return [...unique.values()].sort((a,b) => a.name.localeCompare(b.name));
     }
     async function loadYears(modelId) {
-      // Reject blank or non-numeric model IDs before PostgREST can send NaN
-      // to the integer model_id column.
-      const validModelId = requireNumericId(modelId, 'vehicle model');
-      // The CRSP import contains reference year 2025, not vehicle manufacture
-      // years. Show only the actual reference year rather than fabricated years.
-      const rows = await queryTablePages('vehicle_crsp', 'crsp_reference_year',
-        [['model_id', validModelId], ['crsp_status', 'AVAILABLE']],
-        { column: 'crsp_reference_year', ascending: false });
-      return [...new Set(rows.map(r => Number(r.crsp_reference_year)).filter(Boolean))].sort((a,b) => b-a);
+      // Manufacture years are customer-supplied selections. The CRSP dataset
+      // contains pricing reference year 2025 but no populated manufacture_year.
+      // Keep the year independent from CRSP trim lookup and record it in the report.
+      requireNumericId(modelId, 'vehicle model');
+      const currentYear = new Date().getFullYear();
+      return Array.from({ length: currentYear - 1990 + 1 }, (_, index) => currentYear - index);
     }
     async function loadTrims(modelId) {
       const validModelId = requireNumericId(modelId, 'vehicle model');
@@ -867,7 +864,7 @@
           sel.appendChild(o);
         });
         sel.disabled = false;
-        setStatus('success', `✅ Loaded ${years.length} years`);
+        setStatus('success', `✅ Loaded ${years.length} manufacture years. CRSP pricing reference: 2025.`);
       } catch (e) { console.error('Ownership reference-year data load failed:', e); setStatus('error', 'Failed to load reference year: ' + (e.message || 'database request failed')); }
     }
     async function populateTrims(modelId) {
@@ -1041,6 +1038,7 @@
       // uses crsp_kes as the fallback purchase price if purchase_price <= 0.
       const payload = {
         vehicle_crsp_id: parseInt(selectedTrim.crspId, 10),
+        manufacture_year: parseInt(dom.yearSelect.value, 10),
         purchase_price: price,
         down_payment: down,
         loan_term_years: parseInt(dom.loanTermRange.value, 10) || 3,
