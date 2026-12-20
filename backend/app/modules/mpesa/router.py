@@ -312,41 +312,47 @@ async def mpesa_callback(
             },
         )
 
-    metadata = {}
-    for item in callback.get("CallbackMetadata", {}).get("Item", []):
-        metadata[item["Name"]] = item.get("Value")
-
     try:
+        metadata = {}
+        for item in callback.get("CallbackMetadata", {}).get("Item", []):
+            if not isinstance(item, dict):
+                continue
+            name = item.get("Name")
+            if name:
+                metadata[name] = item.get("Value")
+
+        checkout_id = callback.get("CheckoutRequestID")
+        result_code = callback.get("ResultCode")
+        if not checkout_id or result_code is None:
+            logger.error("Callback missing CheckoutRequestID or ResultCode")
+            return JSONResponse(status_code=400, content={"ResultCode": 1, "ResultDesc": "Invalid callback payload"})
+
         logger.info(
             "Processing callback %s",
-            mask_sensitive(callback["CheckoutRequestID"]),
+            mask_sensitive(checkout_id),
         )
 
-        await mpesa_service.handle_callback(
-            checkout_request_id=callback["CheckoutRequestID"],
-            result_code=str(callback["ResultCode"]),
+        outcome = await mpesa_service.handle_callback(
+            checkout_request_id=checkout_id,
+            result_code=str(result_code),
             result_desc=callback.get("ResultDesc", ""),
             receipt=metadata.get("MpesaReceiptNumber"),
             amount=metadata.get("Amount"),
-            phone=str(metadata.get("PhoneNumber"))
-            if metadata.get("PhoneNumber")
-            else None,
-            transaction_date=str(metadata.get("TransactionDate"))
-            if metadata.get("TransactionDate")
-            else None,
+            phone=str(metadata.get("PhoneNumber")) if metadata.get("PhoneNumber") else None,
+            transaction_date=str(metadata.get("TransactionDate")) if metadata.get("TransactionDate") else None,
             callback_payload=body,
         )
+        if outcome.get("status") in ("rejected", "not_found"):
+            logger.error("Callback not applied: %s", outcome)
+            return JSONResponse(status_code=400, content={"ResultCode": 1, "ResultDesc": "Callback could not be applied"})
 
     except Exception:
         logger.exception("Callback processing failed")
+        # Non-2xx makes the failed callback visible and permits provider-side
+        # retry where supported. Status polling also reconciles by CheckoutRequestID.
+        return JSONResponse(status_code=500, content={"ResultCode": 1, "ResultDesc": "Callback processing failed"})
 
-    return JSONResponse(
-        status_code=200,
-        content={
-            "ResultCode": 0,
-            "ResultDesc": "Accepted",
-        },
-    )
+    return JSONResponse(status_code=200, content={"ResultCode": 0, "ResultDesc": "Accepted"})
 
 
 # ================================================================
@@ -703,7 +709,7 @@ async def payment_unlock_status(
     mpesa_service: MpesaService = Depends(get_mpesa_service),
 ):
     """Check whether the signed-in user has an active paid service session."""
-    access = await mpesa_service.check_service_access(
+    access = await mpesa_service.reconcile_service_access(
         user_id=current_user["id"],
         service_code=service,
     )
