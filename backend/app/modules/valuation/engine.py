@@ -110,6 +110,7 @@ class ValuationEngine:
     def calculate(
         self,
         req: ValuationRequest,
+        user_id: str | None = None,
     ) -> ValuationResponse:
 
         logger.info(
@@ -149,6 +150,7 @@ class ValuationEngine:
         result = self._run_valuation(
             req,
             crsp,
+            user_id=user_id,
         )
 
         return self._to_response(
@@ -228,6 +230,13 @@ class ValuationEngine:
                 req.year,
             )
 
+        if requested_trim and requested_trim not in {"base", "standard", "default"}:
+            available = sorted({(c.trim_level or "").strip() for c in candidates if c.trim_level})
+            raise ValuationEngineError(
+                f"Selected trim '{req.trim}' is not in the CRSP pricing schedule. Available trims: {', '.join(available[:8]) or 'not specified'}.",
+                status_code=422,
+            )
+
         # --------------------------------------------------------------
         # 3. Exact year, any trim
         # --------------------------------------------------------------
@@ -281,6 +290,7 @@ class ValuationEngine:
         self,
         req: ValuationRequest,
         crsp: CRSPRecord,
+        user_id: str | None = None,
     ) -> ValuationResultRow:
 
         condition_key = (
@@ -329,11 +339,23 @@ class ValuationEngine:
                 profit_margin_percent=float(
                     req.profit_margin or 0
                 ),
+                user_id=user_id,
+                trim_level=req.trim,
+                fuel_type=req.fuel_type,
+                transmission=req.transmission,
+                engine_capacity=req.engine_capacity,
+                registration=req.registration,
             )
 
         except RepositoryError as exc:
+            message = str(exc)
+            if "NO_ACTIVE_PAID_SESSION" in message or "NO_VERIFIED_UNSPENT_PAYMENT" in message or "PAID_SESSION_ALREADY_CONSUMED" in message:
+                raise ValuationEngineError(
+                    "A verified, unused Instant Vehicle Value payment is required. Check your dashboard payment history before paying again.",
+                    status_code=409,
+                ) from exc
             raise ValuationEngineError(
-                str(exc),
+                message,
                 status_code=502,
             ) from exc
 
@@ -502,7 +524,8 @@ class ValuationEngine:
                 ),
 
                 report=ReportOut(
-                    report_number=report_number
+                    report_number=report_number,
+                    report_id=_get(row, "report_id"),
                 ),
 
                 crsp=CrspOut(
