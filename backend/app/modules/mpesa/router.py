@@ -736,9 +736,12 @@ async def payment_unlock_status(
         user_id=current_user["id"],
         service_code=service,
     )
+    unlocked = bool(access.get("has_access"))
     return {
-        "unlocked": bool(access.get("has_access")),
-        "is_unlocked": bool(access.get("has_access")),
+        "unlocked": unlocked,
+        "is_unlocked": unlocked,
+        "credits": 1 if unlocked else 0,
+        "sessions_remaining": 1 if unlocked else 0,
         "status": access.get("status"),
         "expires_at": access.get("expires_at"),
     }
