@@ -137,6 +137,7 @@ class ValuationRepository:
         transmission: str | None = None,
         engine_capacity: str | None = None,
         registration: str | None = None,
+        previous_owners: int = 1,
     ) -> ValuationResultRow:
 
         # PostgreSQL function signature expects:
@@ -193,6 +194,7 @@ class ValuationRepository:
                     "p_fuel_type": fuel_type,
                     "p_transmission": transmission,
                     "p_engine_capacity": engine_capacity,
+                    "p_previous_owners": int(previous_owners),
                     "p_registration": registration,
                 })
 
