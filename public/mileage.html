@@ -587,7 +587,7 @@
 
                 <!-- Session used banner -->
                 <div class="session-used-banner" id="sessionUsedBanner">
-                    <span>✅ <strong>Report generated.</strong> This paid session has been used. Redirecting to dashboard in <span id="redirectCountdown">10</span>s to pay for another calculation.</span>
+                    <span>✅ <strong>Your report is saved.</strong> It remains available in your account. This payment has been used; pay again before another calculation.</span>
                     <button class="banner-btn" id="btnPayAgain">💳 Pay for Another Calculation</button>
                 </div>
 
@@ -737,7 +737,8 @@
                 // they follow the same auth-bearer pattern as the rest of the app.
                 SERVICE_KEY: 'mileage',
                 UNLOCK_STATUS_PATH: '/payments/unlock-status',
-                COMPLETE_CALCULATION_PATH: '/payments/complete-calculation'
+                COMPLETE_CALCULATION_PATH: '/payments/complete-calculation',
+                LATEST_REPORT_PATH: '/payments/mileage-report/latest'
             };
 
             // ─── STATE ──────────────────────────────────────────────────
@@ -953,7 +954,10 @@
                     el.makeSelect.disabled = false;
                     await populateMakes();
                 } else {
-                    showLockOverlay('Payment Required', 'Each calculation is a single paid session. Head to your dashboard to unlock this calculator.');
+                    [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
+                        if (control) control.disabled = true;
+                    });
+                    showLockOverlay('Payment Required', 'One payment covers one calculation and one report. Pay again before checking another vehicle.');
                 }
                 return isUnlocked;
             }
@@ -981,18 +985,12 @@
             }
 
             function showSessionUsedBanner() {
+                // Keep the saved report on screen. Never auto-redirect away from it.
                 el.sessionUsedBanner.style.display = 'flex';
-                let seconds = 10;
-                el.redirectCountdown.textContent = seconds;
-                if (redirectTimer) clearInterval(redirectTimer);
-                redirectTimer = setInterval(() => {
-                    seconds -= 1;
-                    el.redirectCountdown.textContent = Math.max(seconds, 0);
-                    if (seconds <= 0) {
-                        clearInterval(redirectTimer);
-                        redirectToDashboardForPayment();
-                    }
-                }, 1000);
+                if (redirectTimer) {
+                    clearInterval(redirectTimer);
+                    redirectTimer = null;
+                }
             }
 
             // ─── WATERMARK ──────────────────────────────────────────────
@@ -1119,10 +1117,16 @@
                     currentUser = data.session;
                     isAuthenticated = true;
                     updateAuthUI();
-                    showToast('✅ Signed in! Redirecting to dashboard to pay...', 'success');
-                    // Login never unlocks the calculator directly - the person must
-                    // pay per-calculation on the dashboard first.
-                    setTimeout(() => { redirectToDashboardForPayment(); }, 900);
+                    const unlocked = await checkUnlockStatus();
+                    const restored = await loadLatestSavedReport();
+                    if (unlocked) {
+                        showToast('Signed in. Your paid session is ready.', 'success');
+                    } else if (restored) {
+                        showToast('Your previous report has been restored. Pay again before another calculation.', 'success');
+                    } else {
+                        showToast('Sign in successful. Payment is required to calculate.', 'info');
+                        redirectToDashboardForPayment();
+                    }
                     return true;
                 } catch (error) {
                     showToast('❌ Sign in failed: ' + error.message, 'error');
@@ -1156,8 +1160,9 @@
                     isAuthenticated = false;
                     isUnlocked = false;
                     updateAuthUI();
-                    showToast('🔓 Signed out', 'info');
-                    setTimeout(() => { window.location.href = '/'; }, 500);
+                    // Keep the already-rendered report visible on this screen.
+                    showLockOverlay('Sign In Required', 'Your saved report remains on this page. Sign in again to retrieve your saved report or pay for another calculation.');
+                    showToast('Signed out. Your saved report remains on screen.', 'info');
                     return true;
                 } catch (error) {
                     showToast('❌ Sign out failed: ' + error.message, 'error');
@@ -1958,6 +1963,14 @@
             async function saveCalculationResult(result, variant, distance, annualKm, fuelPrice) {
                 const rateRow = await fetchRunningCostRate(variant, annualKm);
                 const row = buildCalculationRow({ result, variant, distance, annualKm, fuelPrice, rateRow });
+                row.report_data = {
+                    result,
+                    variant,
+                    distance,
+                    annualKm,
+                    fuelPrice,
+                    generatedAt: new Date().toISOString()
+                };
                 const token = await getAccessToken();
                 if (!token) throw new Error('Your sign-in session has expired. Sign in again before saving the report.');
                 const response = await fetch(`${CONFIG.API_BASE}${CONFIG.COMPLETE_CALCULATION_PATH}`, {
@@ -1972,6 +1985,64 @@
                 }
                 console.log('One paid calculation/report committed:', data.calculation_id);
                 return data;
+            }
+
+            async function loadLatestSavedReport() {
+                if (!isAuthenticated) return false;
+                try {
+                    const token = await getAccessToken();
+                    if (!token) return false;
+                    const response = await fetch(`${CONFIG.API_BASE}${CONFIG.LATEST_REPORT_PATH}`, {
+                        headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${token}` },
+                        signal: AbortSignal.timeout(12000)
+                    });
+                    if (!response.ok) throw new Error(`Report history request failed (HTTP ${response.status})`);
+                    const payload = await response.json();
+                    const report = payload?.report;
+                    if (!report) return false;
+
+                    const saved = report.report_data;
+                    if (saved?.result && saved?.variant) {
+                        currentVariantData = saved.variant;
+                        currentBasePrice = Number(saved.variant.crsp_kes || report.crsp_kes || 0);
+                        hasCRSP = currentBasePrice > 0;
+                        if (saved.distance) el.distanceInput.value = saved.distance;
+                        if (saved.annualKm) el.annualKmInput.value = saved.annualKm;
+                        if (saved.fuelPrice !== null && saved.fuelPrice !== undefined) el.fuelPriceInput.value = saved.fuelPrice;
+                        renderResults(saved.result, saved.variant);
+                        setStatus('success', `Saved report #${report.id} restored from your account.`);
+                    } else {
+                        // Older reports created before full report snapshots were stored:
+                        // show the verified saved figures instead of silently losing them.
+                        const summary = document.getElementById('savedReportSummary') || document.createElement('div');
+                        summary.id = 'savedReportSummary';
+                        summary.className = 'result-card';
+                        summary.innerHTML = `
+                            <div class="card-title">📄 Saved Mileage Report #${escapeHTML(report.id)} <span class="badge">Archived Summary</span></div>
+                            <div class="cost-grid">
+                                <div class="cost-item"><span class="label">Cost per km</span><span class="value">KES ${escapeHTML(formatCurrency(report.total_cost_per_km || 0))}</span></div>
+                                <div class="cost-item"><span class="label">Annual cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.annual_cost || 0))}</span></div>
+                                <div class="cost-item"><span class="label">Monthly cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.monthly_cost || 0))}</span></div>
+                                <div class="cost-item"><span class="label">Annual mileage</span><span class="value">${escapeHTML(formatNumber(report.annual_mileage || 0))} km</span></div>
+                            </div>
+                            <p class="subtitle">Saved on ${escapeHTML(new Date(report.calculated_at).toLocaleString('en-KE'))}. This older report did not contain a full visual snapshot.</p>`;
+                        el.resultsPanel.prepend(summary);
+                        setStatus('success', `Archived report #${report.id} restored.`);
+                    }
+
+                    isUnlocked = false;
+                    sessionConsumed = true;
+                    calculationInProgress = false;
+                    [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
+                        if (control) control.disabled = true;
+                    });
+                    showLockOverlay('Payment Required for Another Calculation', `Your saved report #${report.id} is available above. Your previous payment has already been used. Pay for a new session before checking another vehicle.`);
+                    showSessionUsedBanner();
+                    return true;
+                } catch (error) {
+                    console.error('Could not restore saved mileage report:', error);
+                    return false;
+                }
             }
 
             // ─── RENDER RESULTS ─────────────────────────────────────────
@@ -2240,7 +2311,9 @@
                         sessionConsumed = true;
                         isUnlocked = false;
                         calculationInProgress = false;
-                        el.calculateBtn.disabled = true;
+                        [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
+                            if (control) control.disabled = true;
+                        });
                         showLockOverlay('Report Saved — Session Used',
                             `Your report #${completion.calculation_id} has been saved. This payment covers one calculation only. Return to the dashboard to pay for another report.`);
                         showSessionUsedBanner();
@@ -2460,6 +2533,7 @@
                     await checkAuth();
                     el.loadingStatus.textContent = 'Checking payment status...';
                     await checkUnlockStatus();
+                    await loadLatestSavedReport();
                     el.loadingStatus.textContent = 'Loading routes...';
                     await loadRoutes();
                     renderRouteChips();
