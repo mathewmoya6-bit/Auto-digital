@@ -690,13 +690,15 @@ class MpesaService:
             and updated.get("status") == self.STATUS_COMPLETED
         ):
 
-            existing = await self._get_user_service(
+            # Check effective access (including expiry), not only the stored
+            # status. A row can still say "active" after its expires_at has
+            # passed; in that case a confirmed payment must renew the session.
+            access = await self.check_service_access_by_id(
                 updated["user_id"],
                 updated["service_id"],
             )
 
-            if not existing or existing.get("status") != self.ACCESS_ACTIVE:
-
+            if not access.get("has_access"):
                 await self.unlock_service(
                     user_id=updated["user_id"],
                     service_id=updated["service_id"],
@@ -705,17 +707,20 @@ class MpesaService:
                     expected_amount=updated["amount"],
                 )
 
-                # Record successful entitlement activation separately so a
-                # failed unlock can be safely retried by the status endpoint.
-                self.supabase.table("payments").update({
-                    "unlock_status": "completed",
-                    "unlocked_at": datetime.now(timezone.utc).isoformat(),
-                }).eq("id", updated["id"]).execute()
+            # Always acknowledge this specific confirmed payment. Previously
+            # this update was inside the "no active row" branch, leaving valid
+            # completed payments stuck at unlock_status=pending whenever an
+            # earlier entitlement row was already active.
+            self.supabase.table("payments").update({
+                "unlock_status": "completed",
+                "unlocked_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("id", updated["id"]).execute()
 
-                logger.info(
-                    "Service unlocked for payment %s",
-                    checkout_request_id,
-                )
+            logger.info(
+                "Confirmed payment reconciled and service access verified | checkout=%s access_was_active=%s",
+                mask_sensitive(checkout_request_id),
+                access.get("has_access"),
+            )
 
         return {
             "status": "updated",
