@@ -789,6 +789,37 @@ async def get_latest_mileage_report(
     return {"report": report, "vehicle": vehicle_result.data if vehicle_result else None}
 
 
+@router.get("/payments/mileage-reports")
+async def get_mileage_report_history(
+    current_user: dict = Depends(get_current_user),
+    mpesa_service: MpesaService = Depends(get_mpesa_service),
+):
+    """Return the signed-in customer's own saved mileage reports, newest first."""
+    result = (
+        mpesa_service.supabase.table("running_cost_calculations")
+        .select("id,user_id,engine_capacity_id,annual_mileage,fuel_price_per_liter,crsp_kes,total_cost_per_km,annual_cost,monthly_cost,recommended_rate_per_km,calculated_at,report_data")
+        .eq("user_id", current_user["id"])
+        .order("calculated_at", desc=True)
+        .limit(50)
+        .execute()
+    )
+    reports = result.data or []
+    history = []
+    for report in reports:
+        vehicle_result = (
+            mpesa_service.supabase.table("vehicle_crsp")
+            .select("crsp_id,make,model,trim_level,engine_capacity,engine_capacity_cc,fuel,transmission,body_type,crsp_kes")
+            .eq("crsp_id", report["engine_capacity_id"])
+            .maybe_single()
+            .execute()
+        )
+        history.append({
+            "report": report,
+            "vehicle": vehicle_result.data if vehicle_result else None,
+        })
+    return {"reports": history, "count": len(history)}
+
+
 @router.post("/payments/complete-calculation")
 async def complete_paid_calculation(
     request: CompleteCalculationRequest,
