@@ -148,25 +148,11 @@ class RunningCostService:
             except Exception as e:
                 logger.warning(f"Could not load fuel-consumption defaults: {e}")
 
-            # ─── Load maintenance assumptions from the deployed schema ─
-            # mileage_rates and maintenance_defaults are the admin rate tables.
-            # Keep fallback rates until these tables contain approved records.
-            try:
-                mileage_result = (
-                    self.supabase.table("mileage_rates")
-                    .select("rate_per_km, effective_from, effective_to")
-                    .lte("effective_from", datetime.utcnow().date().isoformat())
-                    .execute()
-                )
-                active_rates = [
-                    row for row in (mileage_result.data or [])
-                    if not row.get("effective_to") or row["effective_to"] >= datetime.utcnow().date().isoformat()
-                ]
-                if active_rates:
-                    config["data_sources"]["maintenance_and_repairs"] = "Admin mileage-rate table"
-                    config["maintenance_rates"]["default"] = float(active_rates[0].get("rate_per_km") or 0)
-            except Exception as e:
-                logger.warning(f"Could not load mileage rates: {e}")
+            # The mileage_rates table is a reimbursement tariff, not a
+            # maintenance-cost table. Do not use it as a running-cost input.
+            # maintenance_defaults is currently empty, so clearly labelled
+            # maintenance estimates remain in force until approved cost data
+            # is configured through Admin.
 
             # ─── Load insurance rates (production schema) ────────────
             # insurance_rates stores base_rate, not rate/active. Rows are
