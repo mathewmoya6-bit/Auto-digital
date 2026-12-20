@@ -33,6 +33,12 @@ class OwnershipCostRequest(BaseModel):
         description="Authoritative vehicle_crsp.crsp_id",
     )
 
+    manufacture_year: Optional[int] = Field(
+        default=None,
+        ge=1990,
+        description="Vehicle manufacture year used by ownership calculations",
+    )
+
     distance: float = Field(
         default=150,
         gt=0,
