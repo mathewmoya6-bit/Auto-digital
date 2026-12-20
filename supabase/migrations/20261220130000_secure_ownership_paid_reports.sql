@@ -37,14 +37,24 @@ BEGIN
         RAISE EXCEPTION 'No active paid ownership session is available';
     END IF;
 
-    SELECT id
+    -- A completed payment can back only one report.
+    SELECT p.id
       INTO v_payment_id
-      FROM public.payments
-     WHERE user_id = p_user_id
-       AND service_id = p_service_id
-       AND status = 'completed'
-     ORDER BY completed_at DESC NULLS LAST, created_at DESC
+      FROM public.payments p
+     WHERE p.user_id = p_user_id
+       AND p.service_id = p_service_id
+       AND p.status = 'completed'
+       AND NOT EXISTS (
+           SELECT 1
+             FROM public.reports r
+            WHERE r.payment_id = p.id
+       )
+     ORDER BY p.completed_at DESC NULLS LAST, p.created_at DESC
      LIMIT 1;
+
+    IF v_payment_id IS NULL THEN
+        RAISE EXCEPTION 'No unused completed ownership payment is available';
+    END IF;
 
     INSERT INTO public.reports (
         user_id, service_id, report_type, title, content,
