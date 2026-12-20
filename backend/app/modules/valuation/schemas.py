@@ -46,6 +46,8 @@ class ValuationRequest(BaseModel):
         description="Vehicle trim level",
     )
 
+    crsp_id: Optional[int] = Field(default=None, ge=1, description="Exact selected CRSP variant identifier")
+
     year: int = Field(
         ...,
         ge=1900,
