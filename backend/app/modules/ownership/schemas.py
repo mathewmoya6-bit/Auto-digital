@@ -83,6 +83,21 @@ class OwnershipCostRequest(BaseModel):
     include_tyres: bool = True
     include_depreciation: bool = True
 
+    @field_validator("manufacture_year", mode="before")
+    @classmethod
+    def validate_manufacture_year(cls, value: Any) -> Optional[int]:
+        if value is None or value == "":
+            return None
+        try:
+            year = int(value)
+        except (TypeError, ValueError):
+            raise ValueError("manufacture_year must be a four-digit year")
+        from datetime import datetime
+        current_year = datetime.now().year
+        if year < 1990 or year > current_year:
+            raise ValueError(f"manufacture_year must be between 1990 and {current_year}")
+        return year
+
     @field_validator("vehicle_crsp_id", mode="before")
     @classmethod
     def validate_vehicle_crsp_id(cls, value: Any) -> int:
