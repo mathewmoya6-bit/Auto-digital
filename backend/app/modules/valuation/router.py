@@ -41,33 +41,19 @@ from .schemas import ValuationRequest, ValuationResponse
 logger = logging.getLogger(__name__)
 
 
-# =====================================================================
-# ROUTER
-# =====================================================================
-
 router = APIRouter(
     prefix="/valuation",
     tags=["valuation"],
 )
 
 
-# =====================================================================
-# AUTHENTICATION
-# =====================================================================
-
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(
-        _bearer_scheme
-    ),
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
 ) -> dict[str, Any]:
-    """
-    Validate the Authorization Bearer token.
-
-    Returns decoded user claims.
-    """
+    """Validate the Authorization Bearer token and return decoded claims."""
 
     if credentials is None:
         raise HTTPException(
@@ -90,38 +76,24 @@ def get_current_user(
         raise
 
     except ValueError as exc:
-        logger.warning(
-            "Authentication failed: %s",
-            exc,
-        )
-
+        logger.warning("Authentication failed: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
         ) from exc
 
     except Exception:
-        logger.exception(
-            "Unexpected authentication error"
-        )
-
+        logger.exception("Unexpected authentication error")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid authentication token",
         )
 
 
-# =====================================================================
-# ENGINE DEPENDENCY
-# =====================================================================
-
 def get_engine(
     supabase=Depends(get_supabase),
 ) -> ValuationEngine:
-    """
-    Build the valuation engine using the application's
-    configured Supabase client.
-    """
+    """Build the valuation engine using the configured Supabase client."""
 
     if supabase is None:
         raise HTTPException(
@@ -130,26 +102,11 @@ def get_engine(
         )
 
     repository = ValuationRepository(supabase)
-
     return ValuationEngine(repository)
 
 
-# =====================================================================
-# VALIDATE REQUEST
-# =====================================================================
-
 def _validate_payload(payload: ValuationRequest) -> None:
-    """
-    Final defensive validation before the request reaches the
-    CRSP repository.
-
-    This protects against the frontend accidentally sending:
-
-        make: ""
-        model: ""
-
-    which was one of the errors appearing in the logs.
-    """
+    """Reject requests that do not identify a vehicle."""
 
     make = (payload.make or "").strip()
     model = (payload.model or "").strip()
@@ -166,10 +123,6 @@ def _validate_payload(payload: ValuationRequest) -> None:
         )
 
 
-# =====================================================================
-# CALCULATE VALUATION
-# =====================================================================
-
 @router.post(
     "/calculate",
     response_model=ValuationResponse,
@@ -180,33 +133,12 @@ async def calculate_valuation(
     engine: ValuationEngine = Depends(get_engine),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> ValuationResponse:
-    """
-    Calculate a vehicle valuation.
-
-    The PostgreSQL function:
-
-        calculate_vehicle_valuation()
-
-    remains the authoritative valuation calculation.
-
-    Python is responsible for:
-
-    - request validation
-    - CRSP selection
-    - enum normalization
-    - calling the SQL function
-    - shaping the API response
-    """
-
-    # ---------------------------------------------------------------
-    # Validate request
-    # ---------------------------------------------------------------
+    """Calculate a vehicle valuation using the authoritative database function."""
 
     _validate_payload(payload)
 
     logger.info(
-        "Valuation request: make=%r model=%r trim=%r "
-        "year=%s mileage=%s",
+        "Valuation request: make=%r model=%r trim=%r year=%s mileage=%s",
         payload.make,
         payload.model,
         payload.trim,
@@ -214,19 +146,23 @@ async def calculate_valuation(
         payload.mileage,
     )
 
-    # ---------------------------------------------------------------
-    # Calculate
-    # ---------------------------------------------------------------
+    # Supabase JWTs identify the authenticated user with the standard
+    # "sub" claim; internal Auto-D tokens may use "id".
+    user_id = current_user.get("id") or current_user.get("sub")
+    if not user_id:
+        logger.warning(
+            "Authenticated valuation token is missing both id and sub claims"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token does not contain a user identifier",
+        )
 
     try:
-
-        result = engine.calculate(payload, user_id=str(current_user["id"]))
+        result = engine.calculate(payload, user_id=str(user_id))
 
         if result is None:
-            logger.error(
-                "Valuation engine returned None"
-            )
-
+            logger.error("Valuation engine returned None")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail={
@@ -236,8 +172,7 @@ async def calculate_valuation(
             )
 
         logger.info(
-            "Valuation successful: crsp_id=%s "
-            "reference=%s final_value=%s",
+            "Valuation successful: crsp_id=%s reference=%s final_value=%s",
             result.data.crsp.crsp_id,
             result.data.report.report_number,
             result.data.valuation.estimated_vehicle_value,
@@ -245,17 +180,8 @@ async def calculate_valuation(
 
         return result
 
-    # ---------------------------------------------------------------
-    # Known valuation errors
-    # ---------------------------------------------------------------
-
     except ValuationEngineError as exc:
-
-        logger.warning(
-            "Valuation request failed: %s",
-            exc.message,
-        )
-
+        logger.warning("Valuation request failed: %s", exc.message)
         raise HTTPException(
             status_code=exc.status_code,
             detail={
@@ -264,23 +190,11 @@ async def calculate_valuation(
             },
         ) from exc
 
-    # ---------------------------------------------------------------
-    # FastAPI HTTP errors
-    # ---------------------------------------------------------------
-
     except HTTPException:
         raise
 
-    # ---------------------------------------------------------------
-    # Unexpected errors
-    # ---------------------------------------------------------------
-
     except Exception as exc:
-
-        logger.exception(
-            "Unexpected error during valuation"
-        )
-
+        logger.exception("Unexpected error during valuation")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
