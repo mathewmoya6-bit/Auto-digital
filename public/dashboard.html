@@ -813,12 +813,16 @@
             const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
             target.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Report</th><th>Vehicle</th><th>Date</th><th>Trip cost</th><th>Action</th></tr></thead><tbody>' +
                 reports.map((r, i) => {
-                    const data = r.report_data || {};
-                    const vehicle = [r.make_name || data.make_name || r.make, r.model_name || data.model_name || r.model].filter(Boolean).join(' ') || r.vehicle_name || 'Vehicle details saved';
-                    const date = r.created_at ? new Date(r.created_at).toLocaleDateString('en-KE') : '—';
-                    const amount = r.trip_total ?? r.total_cost ?? data.result?.trip_total ?? data.result?.total_cost;
-                    const ref = r.report_reference || r.reference || (r.calculation_id ? `ADK-${new Date(r.created_at || Date.now()).getFullYear()}-${String(r.calculation_id).padStart(6,'0')}` : `Saved report ${i+1}`);
-                    return `<tr><td>${safe(ref)}</td><td>${safe(vehicle)}</td><td>${safe(date)}</td><td>${amount == null ? '—' : 'KSh ' + Number(amount).toLocaleString('en-KE')}</td><td><a class="btn btn-primary btn-sm" href="/mileage.html#saved-reports">Open report archive</a></td></tr>`;
+                    const record = r.report || r;
+                    const data = record.report_data || {};
+                    const vehicle = [record.make_name || data.make_name || record.make, record.model_name || data.model_name || record.model].filter(Boolean).join(' ') || record.vehicle_name || 'Vehicle details saved';
+                    const reportDate = record.calculated_at || record.created_at;
+                    const date = reportDate ? new Date(reportDate).toLocaleDateString('en-KE') : '—';
+                    const amount = record.trip_total ?? record.total_cost ?? record.total_cost_per_km ?? data.result?.trip_total ?? data.result?.total_cost;
+                    const reportId = record.id ?? record.calculation_id;
+                    const ref = record.report_reference || record.reference || (reportId ? `ADK-${new Date(reportDate || Date.now()).getFullYear()}-${String(reportId).padStart(6,'0')}` : `Saved report ${i+1}`);
+                    const viewUrl = reportId ? `/mileage.html?viewReport=${encodeURIComponent(reportId)}` : '/mileage.html#saved-reports';
+                    return `<tr><td>${safe(ref)}</td><td>${safe(vehicle)}</td><td>${safe(date)}</td><td>${amount == null ? '—' : 'KSh ' + Number(amount).toLocaleString('en-KE')}</td><td><a class="btn btn-primary btn-sm" href="${viewUrl}">View saved report</a></td></tr>`;
                 }).join('') + '</tbody></table></div>';
         } catch (error) {
             console.error('Mileage report archive error:', error);
