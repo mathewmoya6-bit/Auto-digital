@@ -9,6 +9,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, HTTPException
 
 from app.core.dependencies import get_current_user, get_current_user_optional
+from app.core.config import settings
+from app.modules.mpesa.service import MpesaService
 from app.modules.running_cost.schemas import (
     RunningCostRequest,
     RunningCostResponse,
@@ -22,6 +24,19 @@ from app.modules.running_cost.service import RunningCostService
 # /api/v1/api/v1/... (confirmed via openapi.json — operationIds literally
 # contained "api_v1_api_v1"). Do not add a prefix here.
 router = APIRouter(tags=["Running Cost"])
+
+
+async def require_paid_mileage_session(user_id: str) -> None:
+    """Enforce the paid mileage entitlement at the API boundary, not only in the UI."""
+    access = await MpesaService().check_service_access(
+        user_id=user_id,
+        service_code="mileage",
+    )
+    if not access.get("has_access"):
+        raise HTTPException(
+            status_code=402,
+            detail="An active paid Mileage Calculator session is required.",
+        )
 
 
 # ============================================================
@@ -167,7 +182,7 @@ async def calculate_running_cost(
     """
     POST /api/v1/running-cost/calculate
     Calculate vehicle running costs.
-    Requires authentication.
+    Requires authentication and an active paid mileage session..
     
     Returns a dynamic response with all cost breakdowns including:
     - Trip summary (total, per km, breakdown)
@@ -181,6 +196,7 @@ async def calculate_running_cost(
     - Depreciation breakdown
     """
     try:
+        await require_paid_mileage_session(current_user["id"])
         service = RunningCostService()
         result = await service.calculate_running_cost(
             request=request,
@@ -221,11 +237,12 @@ async def calculate_running_cost_legacy(
 ):
     """
     POST /api/v1/running-cost/calculate-legacy
-    Legacy endpoint that returns the old field names.
+    Legacy endpoint that returns the old field names. Requires a paid session.
     
     Returns a flat response with legacy field names for backward compatibility.
     """
     try:
+        await require_paid_mileage_session(current_user["id"])
         service = RunningCostService()
         result = await service.calculate_running_cost(
             request=request,
@@ -279,6 +296,7 @@ async def test_running_cost(
     Useful for debugging.
     """
     try:
+        await require_paid_mileage_session(current_user["id"])
         service = RunningCostService()
         
         # Log the request
@@ -319,6 +337,8 @@ async def calculate_running_cost_public(
     Calculate vehicle running costs (public endpoint, no authentication required).
     Useful for testing and demo purposes.
     """
+    if not settings.DEBUG:
+        raise HTTPException(status_code=404, detail="Not Found")
     try:
         service = RunningCostService()
         result = await service.calculate_running_cost(
