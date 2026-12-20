@@ -2030,14 +2030,23 @@
                         setStatus('success', `Archived report #${report.id} restored.`);
                     }
 
-                    isUnlocked = false;
-                    sessionConsumed = true;
                     calculationInProgress = false;
-                    [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
-                        if (control) control.disabled = true;
-                    });
-                    showLockOverlay('Payment Required for Another Calculation', `Your saved report #${report.id} is available above. Your previous payment has already been used. Pay for a new session before checking another vehicle.`);
-                    showSessionUsedBanner();
+                    if (isUnlocked) {
+                        // A new confirmed payment is available. Keep the historical
+                        // report visible, but allow exactly one fresh calculation.
+                        sessionConsumed = false;
+                        hideLockOverlay();
+                        el.makeSelect.disabled = false;
+                        el.calculateBtn.disabled = false;
+                        el.sessionUsedBanner.style.display = 'none';
+                    } else {
+                        sessionConsumed = true;
+                        [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
+                            if (control) control.disabled = true;
+                        });
+                        showLockOverlay('Payment Required for Another Calculation', `Your saved report #${report.id} is available above. Your previous payment has already been used. Pay for a new session before checking another vehicle.`);
+                        showSessionUsedBanner();
+                    }
                     return true;
                 } catch (error) {
                     console.error('Could not restore saved mileage report:', error);
