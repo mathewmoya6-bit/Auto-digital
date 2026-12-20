@@ -737,7 +737,7 @@
                 // they follow the same auth-bearer pattern as the rest of the app.
                 SERVICE_KEY: 'mileage',
                 UNLOCK_STATUS_PATH: '/payments/unlock-status',
-                CONSUME_SESSION_PATH: '/payments/consume-session'
+                COMPLETE_CALCULATION_PATH: '/payments/complete-calculation'
             };
 
             // ─── STATE ──────────────────────────────────────────────────
@@ -755,6 +755,7 @@
             let calculationAllowed = true;
             let isUnlocked = false;
             let sessionConsumed = false;
+            let calculationInProgress = false;
             let redirectTimer = null;
 
             // ─── DOM REFS ──────────────────────────────────────────────
@@ -1925,37 +1926,22 @@
             }
 
             async function saveCalculationResult(result, variant, distance, annualKm, fuelPrice) {
-                try {
-                    const rateRow = await fetchRunningCostRate(variant, annualKm);
-
-                    // The calculation engine produces the actual rate for this
-                    // vehicle and trip. A missing admin tariff must not discard
-                    // a valid calculation; running_cost_rate_id is nullable.
-                    const row = buildCalculationRow({
-                        result,
-                        variant,
-                        distance,
-                        annualKm,
-                        fuelPrice,
-                        rateRow
-                    });
-
-                    console.log('📝 Inserting into running_cost_calculations:', row);
-
-                    const { data, error } = await supabaseClient
-                        .from(CONFIG.RESULTS_TABLE)
-                        .insert(row)
-                        .select();
-
-                    if (error) throw error;
-                    if (!Array.isArray(data) || !data.length) throw new Error('The database did not confirm that the calculation was saved.');
-                    console.log('✅ Saved calculation:', data[0]);
-                    return data[0];
-                } catch (e) {
-                    console.error('❌ Failed to save calculation:', e.message);
-                    showToast('Could not save the calculation. Your paid session has NOT been consumed. Please retry or contact support: ' + e.message, 'error');
-                    throw e;
+                const rateRow = await fetchRunningCostRate(variant, annualKm);
+                const row = buildCalculationRow({ result, variant, distance, annualKm, fuelPrice, rateRow });
+                const token = await getAccessToken();
+                if (!token) throw new Error('Your sign-in session has expired. Sign in again before saving the report.');
+                const response = await fetch(`${CONFIG.API_BASE}${CONFIG.COMPLETE_CALCULATION_PATH}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify({ service: CONFIG.SERVICE_KEY, calculation: row }),
+                    signal: AbortSignal.timeout(15000)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.saved !== true || data.consumed !== true || !data.calculation_id) {
+                    throw new Error(data.detail || data.message || `The server did not confirm the one-report transaction (HTTP ${response.status}).`);
                 }
+                console.log('One paid calculation/report committed:', data.calculation_id);
+                return data;
             }
 
             // ─── RENDER RESULTS ─────────────────────────────────────────
@@ -2152,6 +2138,7 @@
 
             // ─── MAIN CALCULATE FUNCTION ───────────────────────────────
             async function calculateAndRender(variant = null) {
+                if (calculationInProgress) return;
                 if (!isUnlocked || sessionConsumed) {
                     showToast('This calculator is locked. Please pay on the dashboard to unlock a session.', 'error');
                     showLockOverlay();
@@ -2178,6 +2165,7 @@
                     return;
                 }
 
+                calculationInProgress = true;
                 el.calculateBtn.disabled = true;
                 el.calculateBtn.innerHTML = '<span class="spinner"></span> Calculating...';
                 showProgress(10, 'Preparing calculation...');
@@ -2217,24 +2205,18 @@
                     if (result) {
                         renderResults(result, variant);
                         showProgress(95, 'Saving calculation...');
-                        await saveCalculationResult(result, variant, distance, annualKm, fuelPrice);
-                        showProgress(98, 'Finalizing paid session...');
-                        try {
-                            await consumeSessionAndLock();
-                            showProgress(100, 'Complete!');
-                            setTimeout(hideProgress, 500);
-                            showToast('Calculation saved and paid session confirmed.', 'success');
-                        } catch (consumeError) {
-                            // The result is safely saved. Keep this browser session locked
-                            // to prevent a duplicate paid calculation, but do not claim the
-                            // server consumed the entitlement.
-                            sessionConsumed = true;
-                            el.calculateBtn.disabled = true;
-                            showLockOverlay('Calculation Saved — Confirmation Pending',
-                                'Your calculation is saved, but the server did not confirm that the paid session was consumed. Do not pay again. Contact Auto-D support with your account details so the session can be reconciled.');
-                            hideProgress();
-                            showToast('Calculation saved; session confirmation failed: ' + consumeError.message, 'warning');
-                        }
+                        showProgress(97, 'Saving report and finalizing payment...');
+                        const completion = await saveCalculationResult(result, variant, distance, annualKm, fuelPrice);
+                        sessionConsumed = true;
+                        isUnlocked = false;
+                        calculationInProgress = false;
+                        el.calculateBtn.disabled = true;
+                        showLockOverlay('Report Saved — Session Used',
+                            `Your report #${completion.calculation_id} has been saved. This payment covers one calculation only. Return to the dashboard to pay for another report.`);
+                        showSessionUsedBanner();
+                        showProgress(100, 'Report saved and payment used!');
+                        setTimeout(hideProgress, 500);
+                        showToast(`Report #${completion.calculation_id} saved. One payment, one calculation, one report.`, 'success');
                     } else {
                         throw new Error('No data received from API');
                     }
@@ -2242,7 +2224,8 @@
                     hideProgress();
                     console.error('❌ Calculation error:', error);
                     showToast('Error calculating costs: ' + error.message, 'error');
-                    el.calculateBtn.disabled = false;
+                    calculationInProgress = false;
+                    el.calculateBtn.disabled = !isUnlocked || sessionConsumed;
                     el.calculateBtn.innerHTML = '🚀 Calculate Mileage Rate &amp; 5-Year Cost';
                 }
             }
