@@ -102,10 +102,9 @@ async def _mpesa_reconciliation_loop():
                         payment.get("mpesa_receipt")
                         or payment.get("mpesa_receipt_number")
                     )
-                    # Historical MANUAL placeholders are not Safaricom
-                    # evidence. Leave these for an authorised manual audit.
-                    if receipt and str(receipt).startswith("MANUAL-"):
-                        continue
+                    # A legacy MANUAL placeholder is not proof of payment.
+                    # Query the original CheckoutRequestID with Safaricom;
+                    # the repository clears the placeholder after that query.
 
                     needs_recovery = payment.get("status") == "pending"
                     if payment.get("status") == "completed":
