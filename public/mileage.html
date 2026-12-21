@@ -463,7 +463,2572 @@
 }
 </style>
 <style>
+
+/* Complete, readable A4 output: allow long report sections and tables to flow across pages. */
+@media print {
+ @page { size: A4 portrait; margin: 12mm 11mm 14mm; }
+ html, body { width:100%!important; min-height:0!important; margin:0!important; padding:0!important; background:#fff!important; color:#172033!important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+ body { font-size:9pt!important; }
+ .wrap { width:100%!important; max-width:none!important; margin:0!important; padding:0!important; }
+ .report-header, .report-hero, .result-card, .report-document-section, .report-document-note, .mileage-report-footer { overflow:visible!important; }
+ .main-grid { display:block!important; width:100%!important; }
+ .results-panel, #resultsPanel { display:flex!important; flex-direction:column!important; width:100%!important; max-width:none!important; gap:8px!important; margin:0!important; }
+ .calculator-panel, .action-bar, .report-footer, .dashboard-link, .session-used-banner, .payment-lock-overlay, .loading-overlay, .toast, .skip-link { display:none!important; }
+ .result-card { display:block!important; width:100%!important; margin:0 0 8px!important; padding:10px 12px!important; border:1px solid #cbd5e1!important; border-radius:5px!important; background:#fff!important; color:#172033!important; box-shadow:none!important; break-inside:auto!important; page-break-inside:auto!important; }
+ .result-card .card-title { color:#805d00!important; break-after:avoid-page!important; page-break-after:avoid!important; }
+ .report-hero { color:#172033!important; background:#f1f5f9!important; border:1px solid #cbd5e1!important; box-shadow:none!important; break-inside:avoid-page!important; }
+ .report-hero h2, .report-vehicle, .report-ref strong, .report-kpi .k-value, .report-meta strong { color:#111827!important; }
+ .report-kpi, .report-kpi.primary, .commercial-card, .trip-total, .cost-item, .perkm-item, .stat-card-sm, .rci-display, .env-item, .rec-item, .report-document-cell { color:#172033!important; background:#f8fafc!important; border-color:#cbd5e1!important; box-shadow:none!important; }
+ .report-kpi .k-label, .report-section-note, .report-document-cell .doc-label { color:#475569!important; }
+ .report-kpi .k-value, .commercial-card .commercial-value, .trip-total .amount, .cost-item .value, .perkm-item .value, .stat-card-sm .num, .env-item .env-value, .rec-item .rec-text, .report-document-cell .doc-value { color:#111827!important; }
+ .table-wrap, .table-wrap table, .table-wrap tbody, .table-wrap tr { width:100%!important; max-width:100%!important; overflow:visible!important; }
+ table { width:100%!important; border-collapse:collapse!important; table-layout:auto!important; font-size:7.5pt!important; }
+ thead { display:table-header-group!important; }
+ tfoot { display:table-footer-group!important; }
+ tr { break-inside:avoid!important; page-break-inside:avoid!important; }
+ th, td { color:#172033!important; border:1px solid #cbd5e1!important; padding:4px 5px!important; overflow-wrap:anywhere!important; }
+ .report-document-section, .report-document-note { break-inside:auto!important; page-break-inside:auto!important; }
+ .mileage-report-footer { display:flex!important; color:#475569!important; border-color:#a87900!important; background:#fff!important; break-inside:avoid!important; }
+ .mileage-report-footer .footer-brand { color:#805d00!important; }
+ .mileage-report-footer .footer-copy, .mileage-report-footer .footer-copy strong { color:#334155!important; }
+ .mileage-report-qr { display:block!important; }
+ .watermark-overlay { display:none!important; }
+ a { color:#172033!important; text-decoration:none!important; }
+}
+
 /* Keep archived reports focused on the saved data; suppress blank live-calculator panels. */
+body.legacy-report-view #resultsPanel .result-card:not(#savedReportSummary){display:none!important}
+body.legacy-report-view #savedReportSummary{display:block!important}
+body.legacy-report-view #professionalReportHeader{display:block!important}
+body.legacy-report-view .report-hero{break-inside:avoid;page-break-inside:avoid}
+</style>
+</head>
+<body>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner-large"></div>
+        <div class="loading-text">Loading Vehicle Data...</div>
+        <div class="loading-sub" id="loadingStatus">Connecting to Supabase</div>
+    </div>
+
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <div class="wrap" id="main-content" role="main">
+
+        <!-- Header -->
+        <header class="report-header" role="banner">
+            <div class="header-left">
+                <div class="badge">🏢 Auto-D <span style="color:var(--amber);font-weight:700;">Kenya</span> · 5-Year Running Cost Engine</div>
+                <h1>Auto-D <span>Kenya</span><br />Mileage Rate &amp; 5-Year Cost</h1>
+                <p class="subtitle">
+                    Real-world running cost estimates for Kenyan vehicles<br />
+                    <span style="font-size:12px;color:var(--text-muted);">⚡ API-driven · Dynamic costing · Long-term planning</span>
+                </p>
+                <a href="/dashboard.html" class="dashboard-link">
+                    <span class="arrow">←</span> Back to Dashboard
+                </a>
+            </div>
+            <div class="header-right">
+                <div class="version">Version <span>2026.08</span> <span class="auto-d-badge">Auto-D</span></div>
+                <div>Last Updated: <span id="lastUpdated">—</span></div>
+                <div>
+                    <span class="auth-status unauthenticated" id="authStatus">🔓 Not Authenticated</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="main-grid">
+
+            <!-- Calculator Panel -->
+            <section class="calculator-panel" aria-label="Vehicle cost calculator">
+
+                <!-- Payment Lock Overlay -->
+                <div class="payment-lock-overlay" id="paymentLockOverlay">
+                    <div class="lock-icon">🔒</div>
+                    <div class="lock-title" id="lockTitle">Payment Required</div>
+                    <div class="lock-text" id="lockText">Each calculation is a single paid session. Head to your dashboard to unlock this calculator.</div>
+                    <button class="lock-btn" id="btnGoToDashboard">💳 Go to Dashboard &amp; Pay</button>
+                </div>
+
+                <!-- Authentication -->
+                <div class="panel-label"><span class="num">🔐</span> Authentication</div>
+                <div id="authMessage" style="font-size:10px;color:var(--text-muted);margin-bottom:8px;">
+                    Sign in to access the calculator
+                </div>
+                <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+                    <input type="email" id="authEmail" placeholder="Email" style="flex:1;min-width:120px;" />
+                    <input type="password" id="authPassword" placeholder="Password" style="flex:1;min-width:120px;" />
+                    <button id="btnLogin" style="padding:6px 16px;background:var(--amber);color:#0a0c10;border:none;border-radius:4px;cursor:pointer;font-weight:600;">Login</button>
+                    <button id="btnSignup" style="padding:6px 16px;background:transparent;color:var(--text-secondary);border:1px solid var(--border);border-radius:4px;cursor:pointer;font-weight:600;">Sign Up</button>
+                    <button id="btnSignOut" style="display:none;padding:6px 16px;background:transparent;color:var(--red);border:1px solid var(--red);border-radius:4px;cursor:pointer;font-weight:600;">Sign Out</button>
+                </div>
+
+                <!-- Status Message -->
+                <div class="status-message info" id="statusMessage">
+                    <span>ℹ️</span>
+                    <span id="statusMessageText">Loading vehicle data...</span>
+                </div>
+
+                <!-- Progress -->
+                <div class="progress-container" id="progressContainer">
+                    <div class="progress-bar-track">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                    <div class="progress-text">
+                        <span id="progressLabel">Loading...</span>
+                        <span id="progressPercent">0%</span>
+                    </div>
+                </div>
+
+                <!-- Vehicle Selection -->
+                <div class="panel-label"><span class="num">01</span> Vehicle Selection</div>
+
+                <div class="form-group">
+                    <label for="makeSelect">Vehicle Make</label>
+                    <select id="makeSelect" disabled><option value="">Loading makes...</option></select>
+                    <div class="error-text" id="makeError">Please select a make</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="modelSelect">Vehicle Model</label>
+                    <select id="modelSelect" disabled><option value="">Select a make first</option></select>
+                    <div class="error-text" id="modelError">Please select a model</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="generationSelect">Vehicle Generation</label>
+                    <select id="generationSelect" disabled><option value="">Select a model first</option></select>
+                    <div class="error-text" id="generationError">Please select a generation</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="engineCapacitySelect">Engine Capacity (cc)</label>
+                    <select id="engineCapacitySelect" disabled><option value="">Select a generation first</option></select>
+                    <div class="error-text" id="engineCapacityError">Please select an engine capacity</div>
+                </div>
+
+                <div class="form-group">
+                    <label id="fuelFilterLabel">Filter by Fuel Type</label>
+                    <div class="fuel-filter-group" id="fuelFilterGroup">
+                        <button type="button" class="fuel-filter-btn active" data-fuel="all" aria-pressed="true"><span class="fuel-dot" style="background:var(--text-secondary);"></span> All</button>
+                        <button type="button" class="fuel-filter-btn" data-fuel="petrol" aria-pressed="false"><span class="fuel-dot petrol"></span> Petrol</button>
+                        <button type="button" class="fuel-filter-btn" data-fuel="diesel" aria-pressed="false"><span class="fuel-dot diesel"></span> Diesel</button>
+                        <button type="button" class="fuel-filter-btn" data-fuel="electric" aria-pressed="false"><span class="fuel-dot electric"></span> Electric</button>
+                        <button type="button" class="fuel-filter-btn" data-fuel="hybrid" aria-pressed="false"><span class="fuel-dot hybrid"></span> Hybrid</button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="yearSelect">Vehicle Year of Manufacture</label>
+                    <select id="yearSelect"></select>
+                </div>
+
+                <!-- CRSP Info -->
+                <div class="crsp-info" id="crspInfo">
+                    <h4>🏛️ KRA CRSP Base Price Reference</h4>
+                    <div id="crspInfoContent">
+                        <div class="row"><span>Matched CRSP Line</span><span class="value" id="crspMatchedLine">—</span></div>
+                        <div class="row"><span>CRSP Base Price</span><span class="value" id="crspBasePrice">—</span></div>
+                        <div class="row"><span>Engine Capacity</span><span class="value" id="crspEngineCapacity">—</span></div>
+                        <div class="row"><span>Fuel Type</span><span class="value" id="crspFuel">—</span></div>
+                        <div class="row"><span>Transmission</span><span class="value" id="crspTransmission">—</span></div>
+                        <div class="row"><span>Match Method</span><span class="value match-detail" id="crspMatchMethod">—</span></div>
+                    </div>
+                </div>
+
+                <!-- Trip Parameters -->
+                <div class="panel-label"><span class="num">02</span> Trip Parameters</div>
+
+                <div class="form-group">
+                    <label for="distanceInput">Trip Distance (km)</label>
+                    <input type="number" id="distanceInput" min="1" max="100000" step="1" value="150" />
+                    <div class="error-text" id="distanceError">Enter a distance between 1 and 100,000 km</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="annualKmInput">Annual Mileage (km/year)</label>
+                    <input type="number" id="annualKmInput" min="0" max="200000" step="1000" value="20000" />
+                    <div class="error-text" id="annualKmError">Enter annual mileage between 0 and 200,000 km</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="fuelPriceInput">Current Fuel / Energy Price (KES per unit)</label>
+                    <input type="number" id="fuelPriceInput" min="0" max="500" step="0.5" value="223.96" />
+                    <div class="helper-text" id="fuelPriceSource">Loading current Nairobi fuel rate…</div>
+                    <div class="error-text" id="fuelPriceError">Enter a fuel price between 0 and 500 KES</div>
+                </div>
+
+                <div class="form-group">
+                    <label for="drivingStyle">Driving Style</label>
+                    <select id="drivingStyle">
+                        <option value="eco">Eco (Fuel Efficient)</option>
+                        <option value="normal" selected>Normal</option>
+                        <option value="aggressive">Aggressive</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="tripType">Trip Type</label>
+                    <select id="tripType">
+                        <option value="urban">Urban</option>
+                        <option value="highway" selected>Highway</option>
+                        <option value="mixed">Mixed</option>
+                        <option value="offroad">Offroad</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="usageType">Usage Type</label>
+                    <select id="usageType">
+                        <option value="private" selected>Private</option>
+                        <option value="commercial">Commercial</option>
+                        <option value="fleet">Fleet</option>
+                        <option value="taxi">Taxi / Uber / Bolt</option>
+                    </select>
+                </div>
+
+                <!-- Purchase Type -->
+                <div class="panel-label"><span class="num">03</span> Purchase Type</div>
+
+                <div class="form-group">
+                    <label>How are you buying?</label>
+                    <div class="toggle-group">
+                        <button type="button" class="toggle-btn active" id="btnCash">💰 Cash Purchase</button>
+                        <button type="button" class="toggle-btn" id="btnFinanced">🏦 Financed / Loan</button>
+                    </div>
+                </div>
+                <div class="financed-fields" id="financedFields">
+                    <div class="form-group">
+                        <label>Down payment <span class="val" id="valDown">30%</span></label>
+                        <input type="range" id="downPct" min="5" max="70" step="5" value="30" />
+                    </div>
+                    <div class="form-group">
+                        <label>Interest rate (annual) <span class="val" id="valRate">16%</span></label>
+                        <input type="range" id="rate" min="8" max="28" step="0.5" value="16" />
+                    </div>
+                    <div class="form-group">
+                        <label>Loan term <span class="val" id="valTerm">4 years</span></label>
+                        <input type="range" id="term" min="1" max="7" step="1" value="4" />
+                    </div>
+                </div>
+
+                <!-- Quick Routes -->
+                <div class="quick-routes">
+                    <p class="quick-routes-title">📌 Quick Routes</p>
+                    <div class="route-chips" id="routeChips"></div>
+                </div>
+
+                <!-- Calculate Button -->
+                <button class="calc-btn" id="calculateBtn" disabled>🚀 Calculate Mileage Rate &amp; 5-Year Cost</button>
+
+                <div class="disclaimer">
+                    ⚠️ <strong>Disclaimer:</strong> All figures are estimates based on Auto-D recommended Kenyan market rates as of 2026. 
+                    Actual costs vary by make, model, dealer, insurer, and driving conditions.
+                    Auto-Digital is independent and is not affiliated with AA Kenya; this is not an AA-issued mileage rate.
+                    Use it as a planning estimate. For official mileage reimbursement or tax treatment, verify the applicable AA Kenya rate and current requirements.
+                </div>
+            </section>
+
+            <!-- Results Panel -->
+            <div class="results-panel" id="resultsPanel">
+
+                <!-- Session used banner -->
+                <div class="session-used-banner" id="sessionUsedBanner">
+                    <span>✅ <strong>Your report is saved.</strong> It remains available in your account. This payment has been used; pay again before another calculation.</span>
+                    <button class="banner-btn" id="btnPayAgain">💳 Pay for Another Calculation</button>
+                </div>
+
+                <!-- Professional report cover and executive summary -->
+                <section class="report-hero" id="professionalReportHeader" aria-label="Mileage report executive summary">
+                    <div class="report-hero-top">
+                        <div>
+                            <div class="mileage-brand-lockup">
+                                <div class="mileage-brand-mark"><svg viewBox="0 0 46 46" role="img" aria-label="Auto-D Kenya logo"><rect width="46" height="46" rx="10" fill="#eab308"/><text x="23" y="21" font-size="19" font-family="Georgia,serif" font-weight="700" text-anchor="middle" fill="#0f172a">D</text><path d="M13 38 A11 11 0 0 1 33 38" fill="none" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round"/><line x1="23" y1="38" x2="29" y2="31" stroke="#0f172a" stroke-width="2" stroke-linecap="round"/><circle cx="23" cy="38" r="1.6" fill="#0f172a"/></svg></div>
+                                <div class="mileage-brand-copy"><strong>AUTO-D KENYA</strong><span>Vehicle Data &amp; Valuation Services</span></div>
+                            </div>
+                            <div class="report-brandline">AUTO-D KENYA · VEHICLE INTELLIGENCE</div>
+                            <div class="report-kicker">Professional vehicle cost assessment</div>
+                            <h2>Vehicle Mileage &amp; Running Cost Report</h2>
+                        </div>
+                        <div class="report-ref">
+                            REPORT REFERENCE<br /><strong id="reportReference">PENDING</strong><br />
+                            GENERATED<br /><strong id="reportGeneratedAt">—</strong>
+                        </div>
+                    </div>
+                    <div class="report-vehicle" id="reportVehicleName">Vehicle profile will appear after calculation</div>
+                    <div class="report-meta">
+                        <span>Fuel: <strong id="reportFuel">—</strong></span>
+                        <span>Engine: <strong id="reportEngine">—</strong></span>
+                        <span>Transmission: <strong id="reportTransmission">—</strong></span>
+                        <span>Distance assessed: <strong id="reportDistance">—</strong></span>
+                        <span>Annual usage: <strong id="reportAnnualUsage">—</strong></span>
+                    </div>
+                    <div class="report-kpis">
+                        <div class="report-kpi primary"><span class="k-label">Estimated cost per kilometre</span><span class="k-value" id="reportPerKm">KES —</span></div>
+                        <div class="report-kpi"><span class="k-label">Assessed trip running cost</span><span class="k-value" id="reportTotalCost">KES —</span></div>
+                        <div class="report-kpi"><span class="k-label">Estimated annual running cost</span><span class="k-value" id="reportAnnualCost">KES —</span></div>
+                    </div>
+                    <div class="report-section-note">Prepared for planning and budgeting using available Kenyan vehicle, fuel, maintenance, tyre, insurance and depreciation reference data. Estimates and assumptions are disclosed in this report.</div>
+                </section>
+
+                <section class="result-card" id="savedReportArchive" style="display:none;">
+                    <div class="card-title">🗂️ Your Saved Mileage Reports <span class="badge" id="savedReportCount">0 reports</span></div>
+                    <p class="report-section-note" style="margin:0 0 12px;">Reports are private to your account. Select any report to reopen it; retrieving a report does not use another payment.</p>
+                    <div id="savedReportList" style="display:grid;gap:8px;"></div>
+                </section>
+
+                <!-- Vehicle Profile -->
+                <div class="result-card">
+                    <div class="card-title">📋 Vehicle Profile <span class="badge">Module 1</span></div>
+                    <div class="vehicle-tag">
+                        <span id="vehicleLabel">Select a vehicle, then click Calculate</span>
+                        <span class="fuel-pill" id="fuelPill">—</span>
+                        <span class="transmission-pill" id="transmissionPill">—</span>
+                        <span class="engine-cc-display" id="engineCCDisplay">—</span>
+                        <span class="base-price-pill" id="basePricePill" style="display:none;">—</span>
+                    </div>
+                    <div class="vehicle-specs" id="vehicleSpecs"></div>
+                </div>
+
+                <!-- Trip Summary -->
+                <div class="result-card">
+                    <div class="card-title">💰 Trip Summary <span class="badge">Mileage Rate</span></div>
+                    <div class="trip-total">
+                        <div class="label">Total Running Cost</div>
+                        <div class="amount"><span class="currency">KES</span> <span id="tripTotal">—</span></div>
+                        <div class="sub"><span id="tripSub">—</span></div>
+                    </div>
+                    <div class="cost-grid" id="tripCostGrid"></div>
+                </div>
+
+                <!-- Cost per km -->
+                <div class="result-card">
+                    <div class="card-title">📊 Cost per km Breakdown <span class="badge">Running Cost</span></div>
+                    <div class="perkm-grid" id="perkmGrid"></div>
+                </div>
+
+                <!-- 5-Year Projection -->
+                <div class="result-card">
+                    <div class="card-title">📅 5-Year Running Cost Projection <span class="badge">Long-term Planning</span></div>
+                    <div class="stats-grid-5" id="fiveYearStats"></div>
+                    <div class="table-wrap" style="margin-top:12px;">
+                        <table id="yearlyTable">
+                            <thead><tr><th>Year</th><th>Fuel</th><th>Maintenance &amp; Repairs</th><th>Tyres</th><th>Insurance</th><th>Depreciation</th><th>Total</th><th>Value</th></tr></thead>
+                            <tbody id="yearlyBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Commercial Rates -->
+                <div class="result-card">
+                    <div class="card-title">💼 Commercial Rates <span class="badge">Usage-based</span></div>
+                    <div class="commercial-grid" id="commercialGrid"></div>
+                </div>
+
+                <!-- Performance Metrics -->
+                <div class="result-card">
+                    <div class="card-title">📈 Performance Metrics <span class="badge">RCI</span></div>
+                    <div class="metrics-grid">
+                        <div class="rci-display">
+                            <div><div class="rci-label">Running Cost Index</div><div class="rci-value" id="rciValue">—</div></div>
+                            <div><div class="rci-stars" id="rciStars">—</div><div class="rci-label" id="rciLabel">—</div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Monthly & Annual -->
+                <div class="result-card">
+                    <div class="card-title">📅 Monthly & Annual Costs <span class="badge">Budgeting</span></div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                        <div><h4 style="font-family:var(--font-heading);font-size:12px;color:var(--text-secondary);margin-bottom:6px;">Monthly</h4><div class="cost-grid" id="monthlyGrid"></div></div>
+                        <div><h4 style="font-family:var(--font-heading);font-size:12px;color:var(--text-secondary);margin-bottom:6px;">Annual</h4><div class="cost-grid" id="annualGrid"></div></div>
+                    </div>
+                </div>
+
+                <!-- Environmental Impact -->
+                <div class="result-card">
+                    <div class="card-title">🌍 Environmental Impact <span class="badge">Green</span></div>
+                    <div class="env-grid" id="envGrid"></div>
+                </div>
+
+                <!-- Kenyan cost benchmark assumptions -->
+                <div class="result-card" id="kenyaBenchmarkCard">
+                    <div class="card-title">🇰🇪 Kenyan Cost Benchmarks <span class="badge">Planning reference</span></div>
+                    <div id="kenyaBenchmarkDetails" class="rec-list">
+                        <div class="rec-item info"><span class="icon">📊</span><span class="rec-text">Benchmark assumptions will appear after calculation.</span></div>
+                    </div>
+                </div>
+
+                <!-- Recommendations -->
+                <div class="result-card">
+                    <div class="card-title">💡 Smart Recommendations <span class="badge">AI</span></div>
+                    <div class="rec-list" id="recList">
+                        <div class="rec-item info"><span class="icon">💡</span><span class="rec-text">Select a vehicle and click Calculate to receive personalized recommendations</span><span class="rec-tag">Ready</span></div>
+                    </div>
+                </div>
+
+                <!-- Action Bar -->
+                <div class="result-card">
+                    <div class="action-bar">
+                        <button class="action-btn print" id="printBtn">🖨️ Print Report</button>
+                        <button class="action-btn share" id="shareBtn">📤 Share</button>
+                        <button class="action-btn export" id="exportBtn">📥 Export Data</button>
+                    </div>
+                </div>
+
+                <!-- Final Disclaimer -->
+                <div class="result-card" style="border-color: rgba(239, 68, 68, 0.2);">
+                    <div style="font-size:10px;color:var(--text-muted);line-height:1.6;">
+                        ⚠️ <strong style="color:var(--amber);">Disclaimer:</strong> All figures are estimates based on Auto-D recommended Kenyan market rates as of 2026. 
+                        Actual costs vary by make, model, dealer, insurer, and driving conditions. 
+                        Use this as a planning guide only — <strong style="color:var(--amber);">not financial advice</strong>.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="report-footer" role="contentinfo">
+            <div class="brand">🚗 Auto-D <span>Kenya</span> <span class="auto-d-badge">Auto-D</span></div>
+            <div class="meta">
+                <strong>Engine:</strong> API-driven · Mileage Rate · 5-Year Running Cost · CRSP Base Price<br />
+                <span id="footerUrl">https://auto-digital.onrender.com</span> · v9.6-pay1
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        // ═══════════════════════════════════════════════════════════════
+        // AUTO-D KENYA - MILEAGE & RUNNING COST CALCULATOR
+        // Version 9.6-pay1 - Added pay-per-calculation lock + watermark
+        // ═══════════════════════════════════════════════════════════════
+
+        (function() {
+            'use strict';
+
+            // ─── CONFIGURATION ──────────────────────────────────────────
+            const CONFIG = {
+                SUPABASE_URL: 'https://xgkdbithhlvoqjnqvfmj.supabase.co',
+                SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inhna2RiaXRoaGx2b3FqbnF2Zm1qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2NTE4NzQsImV4cCI6MjA5ODIyNzg3NH0.-4P2aQAlDl_4oW0C18gh7cEBzoIKeiLUmMnITz-Nt9Y',
+                VIEW_NAME: 'vehicle_crsp_lookup',
+                CRSP_TABLE: 'vehicle_crsp_prices',
+                RESULTS_TABLE: 'running_cost_calculations',
+                RATES_TABLE: 'mileage_rates',
+                OWNERSHIP_TABLE: 'vehicle_running_costs',
+                API_BASE: 'https://auto-d-api.onrender.com/api/v1',
+                DASHBOARD_URL: '/dashboard.html',
+                // Pay-per-calculation gating. This page is only unlocked when the
+                // backend confirms an active paid session for SERVICE_KEY. Adjust
+                // these two endpoint paths if your backend uses different routes -
+                // they follow the same auth-bearer pattern as the rest of the app.
+                SERVICE_KEY: 'mileage',
+                UNLOCK_STATUS_PATH: '/payments/unlock-status',
+                COMPLETE_CALCULATION_PATH: '/payments/complete-calculation',
+                LATEST_REPORT_PATH: '/payments/mileage-report/latest',
+                REPORT_HISTORY_PATH: '/payments/mileage-reports'
+            };
+
+            // ─── STATE ──────────────────────────────────────────────────
+            let supabaseClient = null;
+            let isAuthenticated = false;
+            let currentUser = null;
+            let isFinanced = false;
+            let fuelPriceManuallyEdited = false;
+            let currentVariantData = null;
+            let crspReferenceData = null;
+            let currentBasePrice = null;
+            let selectedFuelFilter = 'all';
+            let routes = [];
+            let hasCRSP = false;
+            let calculationAllowed = true;
+            let isUnlocked = false;
+            let sessionConsumed = false;
+            let calculationInProgress = false;
+            let redirectTimer = null;
+            let savedMileageReports = [];
+            const requestedSavedReportId = new URLSearchParams(window.location.search).get('viewReport');
+
+            // ─── DOM REFS ──────────────────────────────────────────────
+            const el = {
+                makeSelect: document.getElementById('makeSelect'),
+                modelSelect: document.getElementById('modelSelect'),
+                generationSelect: document.getElementById('generationSelect'),
+                engineCapacitySelect: document.getElementById('engineCapacitySelect'),
+                fuelFilterGroup: document.getElementById('fuelFilterGroup'),
+                distanceInput: document.getElementById('distanceInput'),
+                annualKmInput: document.getElementById('annualKmInput'),
+                fuelPriceInput: document.getElementById('fuelPriceInput'),
+                fuelPriceSource: document.getElementById('fuelPriceSource'),
+                drivingStyle: document.getElementById('drivingStyle'),
+                tripType: document.getElementById('tripType'),
+                usageType: document.getElementById('usageType'),
+                yearSelect: document.getElementById('yearSelect'),
+                routeChips: document.getElementById('routeChips'),
+                calculateBtn: document.getElementById('calculateBtn'),
+                vehicleLabel: document.getElementById('vehicleLabel'),
+                fuelPill: document.getElementById('fuelPill'),
+                transmissionPill: document.getElementById('transmissionPill'),
+                engineCCDisplay: document.getElementById('engineCCDisplay'),
+                basePricePill: document.getElementById('basePricePill'),
+                vehicleSpecs: document.getElementById('vehicleSpecs'),
+                tripTotal: document.getElementById('tripTotal'),
+                tripSub: document.getElementById('tripSub'),
+                tripCostGrid: document.getElementById('tripCostGrid'),
+                perkmGrid: document.getElementById('perkmGrid'),
+                commercialGrid: document.getElementById('commercialGrid'),
+                monthlyGrid: document.getElementById('monthlyGrid'),
+                annualGrid: document.getElementById('annualGrid'),
+                rciValue: document.getElementById('rciValue'),
+                rciStars: document.getElementById('rciStars'),
+                rciLabel: document.getElementById('rciLabel'),
+                envGrid: document.getElementById('envGrid'),
+                recList: document.getElementById('recList'),
+                lastUpdated: document.getElementById('lastUpdated'),
+                fiveYearStats: document.getElementById('fiveYearStats'),
+                yearlyBody: document.getElementById('yearlyBody'),
+                loadingOverlay: document.getElementById('loadingOverlay'),
+                loadingStatus: document.getElementById('loadingStatus'),
+                statusMessage: document.getElementById('statusMessage'),
+                statusMessageText: document.getElementById('statusMessageText'),
+                authStatus: document.getElementById('authStatus'),
+                authMessage: document.getElementById('authMessage'),
+                authEmail: document.getElementById('authEmail'),
+                authPassword: document.getElementById('authPassword'),
+                btnLogin: document.getElementById('btnLogin'),
+                btnSignup: document.getElementById('btnSignup'),
+                btnSignOut: document.getElementById('btnSignOut'),
+                btnCash: document.getElementById('btnCash'),
+                btnFinanced: document.getElementById('btnFinanced'),
+                financedFields: document.getElementById('financedFields'),
+                downPct: document.getElementById('downPct'),
+                rate: document.getElementById('rate'),
+                term: document.getElementById('term'),
+                valDown: document.getElementById('valDown'),
+                valRate: document.getElementById('valRate'),
+                valTerm: document.getElementById('valTerm'),
+                progressContainer: document.getElementById('progressContainer'),
+                progressFill: document.getElementById('progressFill'),
+                progressLabel: document.getElementById('progressLabel'),
+                progressPercent: document.getElementById('progressPercent'),
+                exportBtn: document.getElementById('exportBtn'),
+                printBtn: document.getElementById('printBtn'),
+                shareBtn: document.getElementById('shareBtn'),
+                crspInfo: document.getElementById('crspInfo'),
+                crspMatchedLine: document.getElementById('crspMatchedLine'),
+                crspBasePrice: document.getElementById('crspBasePrice'),
+                crspEngineCapacity: document.getElementById('crspEngineCapacity'),
+                crspFuel: document.getElementById('crspFuel'),
+                crspTransmission: document.getElementById('crspTransmission'),
+                crspMatchMethod: document.getElementById('crspMatchMethod'),
+                paymentLockOverlay: document.getElementById('paymentLockOverlay'),
+                lockTitle: document.getElementById('lockTitle'),
+                lockText: document.getElementById('lockText'),
+                btnGoToDashboard: document.getElementById('btnGoToDashboard'),
+                sessionUsedBanner: document.getElementById('sessionUsedBanner'),
+                btnPayAgain: document.getElementById('btnPayAgain'),
+                redirectCountdown: document.getElementById('redirectCountdown'),
+                resultsPanel: document.getElementById('resultsPanel')
+            };
+
+            // ─── UTILITY FUNCTIONS ─────────────────────────────────────
+            function num(v) { const n = parseFloat(v); return isNaN(n) ? 0 : n; }
+
+            function formatCurrency(val) {
+                if (val === undefined || val === null || isNaN(val)) return '0.00';
+                return Number(val).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            }
+
+            function formatNumber(val) {
+                if (val === undefined || val === null || isNaN(val)) return '0';
+                return Number(val).toLocaleString('en-KE');
+            }
+
+            function escapeHTML(str) {
+                if (!str) return '';
+                const div = document.createElement('div');
+                div.textContent = str;
+                return div.innerHTML;
+            }
+
+            function showToast(message, type = 'info') {
+                const existing = document.querySelector('.toast');
+                if (existing) existing.remove();
+                const toast = document.createElement('div');
+                toast.className = `toast toast-${type}`;
+                toast.textContent = message;
+                toast.setAttribute('role', 'alert');
+                document.body.appendChild(toast);
+                setTimeout(() => toast.remove(), 4000);
+            }
+
+            function setStatus(type, message) {
+                el.statusMessage.className = `status-message ${type}`;
+                const icons = { error: '❌', warning: '⚠️', success: '✅', info: 'ℹ️' };
+                el.statusMessageText.textContent = message;
+                const iconSpan = el.statusMessage.querySelector('span:first-child');
+                if (iconSpan) iconSpan.textContent = icons[type] || 'ℹ️';
+            }
+
+            function getVehicleName(make, model, variant) {
+                const cleanMake = (make || '').trim();
+                const cleanModel = (model || '').trim();
+                const cleanVariant = (variant || '').trim();
+                if (!cleanVariant) return `${cleanMake} ${cleanModel}`.trim();
+                const variantWords = cleanVariant.split(/\s+/);
+                const firstWord = variantWords[0] || '';
+                if (firstWord.toLowerCase() === cleanModel.toLowerCase()) {
+                    return `${cleanMake} ${cleanVariant}`.trim();
+                }
+                return `${cleanMake} ${cleanModel} ${cleanVariant}`.trim();
+            }
+
+            function showProgress(percent, label) {
+                el.progressContainer.classList.add('show');
+                el.progressFill.style.width = `${Math.min(percent, 100)}%`;
+                el.progressLabel.textContent = label || 'Loading...';
+                el.progressPercent.textContent = `${Math.min(percent, 100)}%`;
+            }
+
+            function hideProgress() {
+                el.progressContainer.classList.remove('show');
+            }
+
+            // ─── PAYMENT LOCK / UNLOCK ──────────────────────────────────
+            function redirectToDashboardForPayment() {
+                const returnPath = window.location.pathname + window.location.search;
+                window.location.href = `${CONFIG.DASHBOARD_URL}?service=${encodeURIComponent(CONFIG.SERVICE_KEY)}&return=${encodeURIComponent(returnPath)}`;
+            }
+
+            function showLockOverlay(title, text) {
+                el.lockTitle.textContent = title || 'Payment Required';
+                el.lockText.textContent = text || 'Each calculation is a single paid session. Head to your dashboard to unlock this calculator.';
+                el.paymentLockOverlay.classList.add('show');
+                el.calculateBtn.disabled = true;
+            }
+
+            function hideLockOverlay() {
+                el.paymentLockOverlay.classList.remove('show');
+            }
+
+            async function checkUnlockStatus() {
+                if (!isAuthenticated) {
+                    isUnlocked = false;
+                    showLockOverlay('Sign In Required', 'Sign in above, then you will be sent to the dashboard to pay and unlock this calculator.');
+                    return false;
+                }
+                try {
+                    const token = await getAccessToken();
+                    const url = `${CONFIG.API_BASE}${CONFIG.UNLOCK_STATUS_PATH}?service=${encodeURIComponent(CONFIG.SERVICE_KEY)}`;
+                    const response = await fetch(url, {
+                        headers: { 'Accept': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' },
+                        signal: AbortSignal.timeout(10000)
+                    });
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const data = await response.json();
+                    isUnlocked = !!(data && (data.unlocked === true || data.is_unlocked === true));
+                } catch (error) {
+                    console.error('Unlock status check failed:', error);
+                    isUnlocked = false;
+                    const message = error.name === 'TimeoutError' || error.name === 'AbortError'
+                        ? 'The payment service is taking too long to respond. Please refresh and try again.'
+                        : /HTTP 401|HTTP 403/.test(error.message)
+                            ? 'Your sign-in session has expired. Sign in again, then refresh this page.'
+                            : 'We could not verify your payment because the service is temporarily unavailable. Your payment has not been changed. Please try again shortly.';
+                    showLockOverlay('Unable to Verify Access', message);
+                    return false;
+                }
+
+                if (isUnlocked) {
+                    hideLockOverlay();
+                    el.makeSelect.disabled = false;
+                    await populateMakes();
+                } else {
+                    [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
+                        if (control) control.disabled = true;
+                    });
+                    showLockOverlay('Payment Required', 'One payment covers one calculation and one report. Pay again before checking another vehicle.');
+                }
+                return isUnlocked;
+            }
+
+            async function consumeSessionAndLock() {
+                const token = await getAccessToken();
+                if (!token) throw new Error('Your sign-in session has expired. Sign in again before finalizing this calculation.');
+                const url = `${CONFIG.API_BASE}${CONFIG.CONSUME_SESSION_PATH}`;
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify({ service: CONFIG.SERVICE_KEY }),
+                    signal: AbortSignal.timeout(10000)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.consumed !== true) {
+                    throw new Error(data.detail || data.message || `The server did not confirm session consumption (HTTP ${response.status}).`);
+                }
+                isUnlocked = false;
+                sessionConsumed = true;
+                el.calculateBtn.disabled = true;
+                showLockOverlay('Session Used', 'Your calculation has been saved and this paid session has been consumed. Return to the dashboard to pay for another session.');
+                showSessionUsedBanner();
+                return true;
+            }
+
+            function showSessionUsedBanner() {
+                // Keep the saved report on screen. Never auto-redirect away from it.
+                el.sessionUsedBanner.style.display = 'flex';
+                if (redirectTimer) {
+                    clearInterval(redirectTimer);
+                    redirectTimer = null;
+                }
+            }
+
+            // ─── WATERMARK ──────────────────────────────────────────────
+            function injectWatermark(label) {
+                if (!el.resultsPanel) return;
+                el.resultsPanel.querySelectorAll('.watermark-overlay').forEach(n => n.remove());
+                const overlay = document.createElement('div');
+                overlay.className = 'watermark-overlay';
+                for (let i = 0; i < 1; i++) {
+                    const row = document.createElement('div');
+                    row.className = 'wm-row';
+                    for (let j = 0; j < 1; j++) {
+                        const span = document.createElement('span');
+                        span.className = 'wm-text';
+                        span.textContent = label;
+                        row.appendChild(span);
+                    }
+                    overlay.appendChild(row);
+                }
+                el.resultsPanel.prepend(overlay);
+            }
+
+            function watermarkLabel() {
+                const email = currentUser?.user?.email || 'AUTO-D KENYA';
+                const stamp = new Date().toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
+                return `AUTO-D KENYA · ${email} · ${stamp}`;
+            }
+
+            // ─── SUPABASE INIT ──────────────────────────────────────────
+            function initSupabase() {
+                try {
+                    if (typeof supabase === 'undefined') {
+                        console.warn('⚠️ Supabase SDK not loaded');
+                        return null;
+                    }
+                    const { createClient } = supabase;
+                    supabaseClient = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+                        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+                    });
+                    console.log('✅ Supabase client initialized');
+                    return supabaseClient;
+                } catch (error) {
+                    console.warn('⚠️ Supabase init failed:', error.message);
+                    return null;
+                }
+            }
+
+            async function loadCurrentFuelPrice(fuelType = 'petrol') {
+                if (fuelPriceManuallyEdited) return;
+
+                const normalized = String(fuelType || 'petrol').toLowerCase();
+                const dbFuelType = normalized.includes('hybrid') ? 'petrol'
+                    : normalized.includes('diesel') ? 'diesel'
+                    : normalized.includes('electric') || normalized === 'ev' ? 'electric'
+                    : normalized.includes('kerosene') ? 'kerosene'
+                    : normalized.includes('lpg') || normalized.includes('gas') ? 'lpg'
+                    : normalized.includes('cng') ? 'cng'
+                    : 'petrol';
+                const fallbackPrices = {
+                    petrol: 223.96, diesel: 224.76, kerosene: 195.24,
+                    electric: 27.65, lpg: 90.00, cng: 140.00
+                };
+                const fallback = fallbackPrices[dbFuelType] || 223.96;
+
+                try {
+                    if (!supabaseClient) throw new Error('Supabase is not connected');
+                    const { data, error } = await supabaseClient
+                        .from('fuel_prices')
+                        .select('fuel_type,price,region,effective_from,effective_to,source')
+                        .eq('is_active', true)
+                        .eq('region', 'Nairobi')
+                        .ilike('fuel_type', dbFuelType)
+                        .order('effective_from', { ascending: false })
+                        .limit(1)
+                        .maybeSingle();
+                    if (error) throw error;
+                    if (!data) {
+                        el.fuelPriceInput.value = fallback.toFixed(2);
+                        if (el.fuelPriceSource) {
+                            el.fuelPriceSource.textContent = 'Fallback reference · no live ' + dbFuelType.toUpperCase() + ' rate for Nairobi';
+                        }
+                        return;
+                    }
+
+                    const price = Number(data.price || fallback);
+                    el.fuelPriceInput.value = price.toFixed(2);
+                    if (el.fuelPriceSource) {
+                        const source = String(data?.source || '').toLowerCase().includes('epra')
+                            ? 'EPRA maximum retail price'
+                            : 'Admin / market reference';
+                        const period = data?.effective_to ? ' · valid through ' + data.effective_to : '';
+                        el.fuelPriceSource.textContent = source + ' · ' + (data?.region || 'Nairobi') + period;
+                    }
+                } catch (error) {
+                    el.fuelPriceInput.value = fallback.toFixed(2);
+                    if (el.fuelPriceSource) {
+                        el.fuelPriceSource.textContent = 'Last-known fallback · Nairobi · live price unavailable';
+                    }
+                    console.warn('Could not load current fuel price:', error.message);
+                }
+            }
+
+            // ─── AUTHENTICATION ─────────────────────────────────────────
+            async function getAccessToken() {
+                try {
+                    if (!supabaseClient) return '';
+                    const { data, error } = await supabaseClient.auth.getSession();
+                    if (error) throw error;
+                    return data?.session?.access_token || '';
+                } catch (error) {
+                    console.warn('⚠️ Could not get access token:', error.message);
+                    return '';
+                }
+            }
+
+            async function signIn(email, password) {
+                try {
+                    if (!supabaseClient) {
+                        const client = initSupabase();
+                        if (!client) throw new Error('Supabase not initialized');
+                    }
+                    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                    if (error) throw error;
+                    currentUser = data.session;
+                    isAuthenticated = true;
+                    updateAuthUI();
+                    const unlocked = await checkUnlockStatus();
+                    const restored = await loadLatestSavedReport();
+                    await loadSavedReportArchive();
+                    openRequestedSavedReport();
+                    if (unlocked) {
+                        showToast('Signed in. Your paid session is ready.', 'success');
+                    } else if (restored) {
+                        showToast('Your previous report has been restored. Pay again before another calculation.', 'success');
+                    } else {
+                        showToast('Sign in successful. Payment is required to calculate.', 'info');
+                        redirectToDashboardForPayment();
+                    }
+                    return true;
+                } catch (error) {
+                    showToast('❌ Sign in failed: ' + error.message, 'error');
+                    return false;
+                }
+            }
+
+            async function signUp(email, password) {
+                try {
+                    if (!supabaseClient) {
+                        const client = initSupabase();
+                        if (!client) throw new Error('Supabase not initialized');
+                    }
+                    const { data, error } = await supabaseClient.auth.signUp({ email, password });
+                    if (error) throw error;
+                    if (data.user) {
+                        showToast('✅ Account created! Please check your email to confirm.', 'success');
+                        return true;
+                    }
+                    return false;
+                } catch (error) {
+                    showToast('❌ Sign up failed: ' + error.message, 'error');
+                    return false;
+                }
+            }
+
+            async function signOut() {
+                try {
+                    if (supabaseClient) await supabaseClient.auth.signOut();
+                    currentUser = null;
+                    isAuthenticated = false;
+                    isUnlocked = false;
+                    updateAuthUI();
+                    // Keep the already-rendered report visible on this screen.
+                    showLockOverlay('Sign In Required', 'Your saved report remains on this page. Sign in again to retrieve your saved report or pay for another calculation.');
+                    showToast('Signed out. Your saved report remains on screen.', 'info');
+                    return true;
+                } catch (error) {
+                    showToast('❌ Sign out failed: ' + error.message, 'error');
+                    return false;
+                }
+            }
+
+            async function checkAuth() {
+                try {
+                    if (!supabaseClient) {
+                        const client = initSupabase();
+                        if (!client) return false;
+                    }
+                    const { data, error } = await supabaseClient.auth.getSession();
+                    if (error) throw error;
+                    if (data.session) {
+                        currentUser = data.session;
+                        isAuthenticated = true;
+                    } else {
+                        currentUser = null;
+                        isAuthenticated = false;
+                    }
+                    updateAuthUI();
+                    return isAuthenticated;
+                } catch (error) {
+                    console.warn('⚠️ Auth check failed:', error.message);
+                    currentUser = null;
+                    isAuthenticated = false;
+                    updateAuthUI();
+                    return false;
+                }
+            }
+
+            function updateAuthUI() {
+                if (isAuthenticated && currentUser) {
+                    const email = currentUser.user?.email || 'user';
+                    el.authStatus.textContent = `🔒 ${email}`;
+                    el.authStatus.className = 'auth-status authenticated';
+                    el.authMessage.textContent = `✅ Signed in as ${email}`;
+                    el.btnLogin.style.display = 'none';
+                    el.btnSignup.style.display = 'none';
+                    el.btnSignOut.style.display = 'inline-block';
+                    // NOTE: makeSelect stays disabled here on purpose - it is only
+                    // re-enabled once checkUnlockStatus() confirms a paid session.
+                } else {
+                    el.authStatus.textContent = '🔓 Not Authenticated';
+                    el.authStatus.className = 'auth-status unauthenticated';
+                    el.authMessage.textContent = 'Sign in to access the calculator';
+                    el.btnLogin.style.display = 'inline-block';
+                    el.btnSignup.style.display = 'inline-block';
+                    el.btnSignOut.style.display = 'none';
+                    el.makeSelect.disabled = true;
+                    el.modelSelect.disabled = true;
+                    el.generationSelect.disabled = true;
+                    el.engineCapacitySelect.disabled = true;
+                    el.calculateBtn.disabled = true;
+                }
+            }
+
+            // ─── DATA QUERY FUNCTIONS ───────────────────────────────────
+            async function queryCRSPView(select, filter, order) {
+                if (!supabaseClient) {
+                    const client = initSupabase();
+                    if (!client) throw new Error('Supabase not initialized');
+                }
+                const PAGE_SIZE = 1000;
+                let allRows = [];
+                let from = 0;
+
+                while (true) {
+                    let query = supabaseClient.from(CONFIG.VIEW_NAME).select(select);
+                    if (filter) {
+                        const filters = Array.isArray(filter) ? filter : [filter];
+                        filters.forEach(item => {
+                            if (item && item.column && item.value !== undefined && item.value !== null) {
+                                query = query.eq(item.column, item.value);
+                            }
+                        });
+                    }
+                    if (order) query = query.order(order.column, { ascending: order.ascending !== false });
+                    query = query.range(from, from + PAGE_SIZE - 1);
+
+                    const { data, error } = await query;
+                    if (error) {
+                        console.error(`Query error on ${CONFIG.VIEW_NAME}:`, error);
+                        throw error;
+                    }
+
+                    allRows = allRows.concat(data || []);
+
+                    if (!data || data.length < PAGE_SIZE) break;
+                    from += PAGE_SIZE;
+                }
+
+                return allRows;
+            }
+
+            // ─── VEHICLE DATA LOADING ──────────────────────────────────
+            async function loadMakes() {
+                try {
+                    setStatus('info', 'Loading Kenya vehicle catalogue...');
+                    const response = await fetch(`${CONFIG.API_BASE}/vehicles/catalogue/makes`, {
+                        headers: { 'Accept': 'application/json' },
+                        signal: AbortSignal.timeout(15000)
+                    });
+                    if (!response.ok) throw new Error(`Catalogue API HTTP ${response.status}`);
+                    const rows = await response.json();
+                    const makes = Array.isArray(rows) ? rows : [];
+                    console.log(`Loaded ${makes.length} catalogue makes`);
+                    return makes;
+                } catch (error) {
+                    console.error('Error loading catalogue makes:', error);
+                    setStatus('error', `Failed to load vehicle catalogue: ${error.message}`);
+                    return [];
+                }
+            }
+
+            async function loadModels(makeName) {
+                try {
+                    setStatus('info', 'Loading vehicle models...');
+                    const make = (window.__autoDCatalogueMakes || []).find(x => x.name === makeName);
+                    if (!make) throw new Error('Selected make is not in the vehicle catalogue');
+                    const response = await fetch(`${CONFIG.API_BASE}/vehicles/catalogue/models/${encodeURIComponent(make.id)}`, {
+                        headers: { 'Accept': 'application/json' },
+                        signal: AbortSignal.timeout(15000)
+                    });
+                    if (!response.ok) throw new Error(`Catalogue API HTTP ${response.status}`);
+                    const rows = await response.json();
+                    return (Array.isArray(rows) ? rows : []).map(row => ({
+                        id: row.id,
+                        name: row.name,
+                        crsp_supported: row.crsp_supported === true
+                    }));
+                } catch (error) {
+                    console.error('Error loading catalogue models:', error);
+                    setStatus('error', `Failed to load models: ${error.message}`);
+                    return [];
+                }
+            }
+
+            async function loadGenerations(modelName, makeName) {
+                try {
+                    setStatus('info', 'Loading generations...');
+                    const filter = { column: 'model', value: modelName };
+
+                    const data = await queryCRSPView(
+                        'manufacture_year, crsp_year, model, make',
+                        filter,
+                        { column: 'manufacture_year', ascending: false }
+                    );
+
+                    let filteredData = data;
+                    if (makeName) {
+                        filteredData = data.filter(item =>
+                            (item.make || '').toLowerCase() === makeName.toLowerCase()
+                        );
+                    }
+
+                    const unique = {};
+                    filteredData.forEach(item => {
+                        const year = item.manufacture_year || item.crsp_year;
+                        if (year && !unique[year]) {
+                            unique[year] = {
+                                id: year,
+                                code: `Gen ${year}`,
+                                start_year: year,
+                                end_year: year + 5
+                            };
+                        }
+                    });
+
+                    return Object.values(unique);
+                } catch (error) {
+                    console.error('Error loading generations:', error);
+                    setStatus('error', `Failed to load generations${error.message ? ': ' + error.message : ''}`);
+                    return [];
+                }
+            }
+
+            async function loadEngineCapacities(generationId) {
+                try {
+                    setStatus('info', 'Loading engine capacities...');
+                    const filter = [
+                        { column: 'manufacture_year', value: parseInt(generationId) },
+                        { column: 'make', value: el.makeSelect.value },
+                        { column: 'model', value: el.modelSelect.value }
+                    ];
+
+                    // Apply all three selectors together. Filtering by year alone
+                    // mixed engines from unrelated makes/models into the dropdown.
+                    const data = await queryCRSPView(
+                        `crsp_id, engine_capacity, fuel, transmission,
+                         body_type, make, model, manufacture_year, crsp_kes`,
+                        filter,
+                        { column: 'engine_capacity', ascending: true }
+                    );
+
+                    const grouped = {};
+                    const seenCrspIds = new Set();
+                    data.forEach(v => {
+                        // The joined CRSP view can repeat a CRSP record because of
+                        // one-to-many joins. Keep one authoritative option per crsp_id.
+                        const id = String(v.crsp_id);
+                        if (seenCrspIds.has(id)) return;
+                        seenCrspIds.add(id);
+                        const key = v.engine_capacity || 'Unknown';
+                        if (!grouped[key]) {
+                            grouped[key] = {
+                                engine_size_cc: key,
+                                variants: [],
+                                crsp_kes: v.crsp_kes,
+                                fuel: v.fuel,
+                                transmission: v.transmission,
+                                body_type: v.body_type
+                            };
+                        }
+                        grouped[key].variants.push(v);
+                    });
+
+                    return Object.values(grouped);
+                } catch (error) {
+                    console.error('Error loading engine capacities:', error);
+                    setStatus('error', `Failed to load engine capacities${error.message ? ': ' + error.message : ''}`);
+                    return [];
+                }
+            }
+
+            async function loadVariantDetails(crspId) {
+                try {
+                    setStatus('info', 'Loading vehicle details...');
+                    // Read the base CRSP table by its primary key. The joined
+                    // vehicle_crsp_lookup view duplicates rows and is not safe for
+                    // selecting a single vehicle profile.
+                    const { data, error } = await supabaseClient
+                        .from('vehicle_crsp')
+                        .select('crsp_id,make_id,model_id,make,model,trim_level,engine_capacity,engine_capacity_cc,fuel,transmission,body_type,drive_config,horsepower,seating_capacity,crsp_kes,manufacture_year')
+                        .eq('crsp_id', crspId)
+                        .maybeSingle();
+                    if (error) throw error;
+                    if (data) {
+                        const v = data;
+                        console.log(`Loaded exact CRSP variant: ${v.make} ${v.model} ${v.engine_capacity_cc || v.engine_capacity}cc (#${v.crsp_id})`);
+                        setStatus('success', `Vehicle details loaded: ${v.make} ${v.model}`);
+                        return {
+                            variant_id: v.crsp_id,
+                            make_id: v.make_id,
+                            model_id: v.model_id,
+                            make_name: v.make,
+                            model_name: v.model,
+                            variant_name: v.trim_level || v.model,
+                            engine_size_cc: v.engine_capacity_cc || v.engine_capacity,
+                            fuel_type_name: v.fuel,
+                            transmission_type_name: v.transmission,
+                            body_type_name: v.body_type,
+                            power_hp: v.horsepower,
+                            torque_nm: null,
+                            fuel_consumption_combined: null,
+                            co2_emissions: null,
+                            seats: v.seating_capacity,
+                            doors: null,
+                            drive_type_name: v.drive_config,
+                            trim_level: v.trim_level,
+                            crsp_kes: v.crsp_kes,
+                            manufacture_year: v.manufacture_year
+                        };
+                    }
+                    setStatus('warning', 'No matching vehicle details were found for this selection.');
+                    return null;
+                } catch (error) {
+                    console.error('Error loading variant details:', error);
+                    setStatus('error', `Failed to load vehicle details${error.message ? ': ' + error.message : ''}`);
+                    return null;
+                }
+            }
+
+            // ─── CRSP LOOKUP ────────────────────────────────────────────
+            async function refreshCRSPReference(crspId, variantData) {
+                try {
+                    if (crspId) {
+                        const { data: record, error } = await supabaseClient
+                            .from('vehicle_crsp')
+                            .select('crsp_kes,make,model,engine_capacity,engine_capacity_cc,fuel,transmission,body_type')
+                            .eq('crsp_id', crspId)
+                            .maybeSingle();
+                        if (error) throw error;
+                        if (record) {
+                            crspReferenceData = {
+                                crsp_kes: record.crsp_kes,
+                                make: record.make,
+                                model: record.model,
+                                engine_capacity: record.engine_capacity,
+                                fuel: record.fuel,
+                                transmission: record.transmission,
+                                body_type: record.body_type,
+                                matchQuality: 'Direct from vehicle_crsp_lookup'
+                            };
+                            currentBasePrice = record.crsp_kes;
+                            hasCRSP = !!record.crsp_kes && record.crsp_kes > 0;
+                            updateCRSPInfo();
+                            if (currentVariantData) displayVehicleInfo(currentVariantData);
+                            return crspReferenceData;
+                        }
+                    }
+
+                    if (variantData && variantData.crsp_kes) {
+                        crspReferenceData = {
+                            crsp_kes: variantData.crsp_kes,
+                            make: variantData.make_name,
+                            model: variantData.model_name,
+                            engine_capacity: variantData.engine_size_cc,
+                            fuel: variantData.fuel_type_name,
+                            transmission: variantData.transmission_type_name,
+                            body_type: variantData.body_type_name,
+                            matchQuality: 'From variant data'
+                        };
+                        currentBasePrice = variantData.crsp_kes;
+                        hasCRSP = true;
+                        updateCRSPInfo();
+                        if (currentVariantData) displayVehicleInfo(currentVariantData);
+                        return crspReferenceData;
+                    }
+
+                    crspReferenceData = null;
+                    currentBasePrice = null;
+                    hasCRSP = false;
+                    updateCRSPInfo();
+                    if (currentVariantData) displayVehicleInfo(currentVariantData);
+                    return null;
+                } catch (error) {
+                    console.error('CRSP refresh error:', error);
+                    crspReferenceData = null;
+                    currentBasePrice = null;
+                    hasCRSP = false;
+                    updateCRSPInfo();
+                    return null;
+                }
+            }
+
+            function updateCRSPInfo() {
+                if (!crspReferenceData || !crspReferenceData.crsp_kes) {
+                    el.crspMatchedLine.textContent = 'No CRSP record found — using estimated values';
+                    el.crspMatchedLine.className = 'value crsp-missing';
+                    el.crspBasePrice.textContent = '⚠️ Not Found';
+                    el.crspBasePrice.className = 'value crsp-missing';
+                    el.crspEngineCapacity.textContent = '—';
+                    el.crspFuel.textContent = '—';
+                    el.crspTransmission.textContent = '—';
+                    el.crspMatchMethod.textContent = 'No match found — calculations will use estimates';
+                    el.crspInfo.classList.add('show');
+
+                    el.basePricePill.textContent = '⚠️ No CRSP Record — Estimates Used';
+                    el.basePricePill.style.display = 'inline-block';
+                    el.basePricePill.className = 'base-price-pill estimated';
+
+                    if (isUnlocked) el.calculateBtn.disabled = false;
+                    showToast('ℹ️ No CRSP record found. Using estimated values.', 'warning');
+                    return;
+                }
+
+                const data = crspReferenceData;
+                const matchedLine = `${data.make || ''} ${data.model || ''}`.trim() || '—';
+
+                el.crspMatchedLine.textContent = matchedLine;
+                el.crspMatchedLine.className = 'value crsp-found';
+                el.crspBasePrice.textContent = `KES ${formatCurrency(data.crsp_kes)}`;
+                el.crspBasePrice.className = 'value crsp-found';
+                el.crspEngineCapacity.textContent = data.engine_capacity || '—';
+                el.crspFuel.textContent = data.fuel || '—';
+                el.crspTransmission.textContent = data.transmission || '—';
+                el.crspMatchMethod.textContent = data.matchQuality || 'Matched';
+                el.crspInfo.classList.add('show');
+
+                el.basePricePill.textContent = `CRSP Base: KES ${formatNumber(data.crsp_kes)}`;
+                el.basePricePill.style.display = 'inline-block';
+                el.basePricePill.className = 'base-price-pill';
+
+                if (isUnlocked) el.calculateBtn.disabled = false;
+                showToast('✅ CRSP record found!', 'success');
+            }
+
+            // ─── UI POPULATION ──────────────────────────────────────────
+            function populateYearSelect() {
+                const select = el.yearSelect;
+                select.innerHTML = '';
+                const currentYear = new Date().getFullYear();
+                for (let y = currentYear; y >= 1990; y--) {
+                    const opt = document.createElement('option');
+                    opt.value = y;
+                    opt.textContent = y;
+                    if (y === currentYear - 5) opt.selected = true;
+                    select.appendChild(opt);
+                }
+            }
+
+            async function populateMakes() {
+                if (!isUnlocked) return;
+                const select = el.makeSelect;
+                select.innerHTML = '<option value="">Select Make...</option>';
+                select.disabled = true;
+                el.modelSelect.innerHTML = '<option value="">Select a make first</option>';
+                el.modelSelect.disabled = true;
+                el.generationSelect.innerHTML = '<option value="">Select a model first</option>';
+                el.generationSelect.disabled = true;
+                el.engineCapacitySelect.innerHTML = '<option value="">Select a generation first</option>';
+                el.engineCapacitySelect.disabled = true;
+                el.calculateBtn.disabled = true;
+                currentVariantData = null;
+                crspReferenceData = null;
+                currentBasePrice = null;
+                hasCRSP = false;
+                el.crspInfo.classList.remove('show');
+
+                const makes = await loadMakes();
+                window.__autoDCatalogueMakes = makes;
+                if (!makes || makes.length === 0) {
+                    select.innerHTML = '<option value="">No makes available</option>';
+                    setStatus('warning', 'No makes found in database');
+                    return;
+                }
+
+                makes.forEach(make => {
+                    const opt = document.createElement('option');
+                    opt.value = make.name;
+                    opt.textContent = make.name;
+                    select.appendChild(opt);
+                });
+                select.disabled = false;
+                setStatus('success', `✅ Loaded ${makes.length} makes — select one to begin`);
+            }
+
+            async function populateModels(makeName) {
+                const select = el.modelSelect;
+                select.innerHTML = '<option value="">Select Model...</option>';
+                select.disabled = true;
+                el.generationSelect.innerHTML = '<option value="">Select a model first</option>';
+                el.generationSelect.disabled = true;
+                el.engineCapacitySelect.innerHTML = '<option value="">Select a generation first</option>';
+                el.engineCapacitySelect.disabled = true;
+                el.calculateBtn.disabled = true;
+                currentVariantData = null;
+                crspReferenceData = null;
+                currentBasePrice = null;
+                hasCRSP = false;
+                el.crspInfo.classList.remove('show');
+
+                if (!makeName) return;
+                const models = await loadModels(makeName);
+                window.__autoDCatalogueModels = models;
+                if (!models || models.length === 0) {
+                    select.innerHTML = '<option value="">No models available</option>';
+                    return;
+                }
+                models.forEach(model => {
+                    const opt = document.createElement('option');
+                    opt.value = model.name;
+                    opt.textContent = model.crsp_supported ? model.name : `${model.name} — Catalogue only (no verified CRSP pricing)`;
+                    opt.dataset.crspSupported = model.crsp_supported ? 'true' : 'false';
+                    select.appendChild(opt);
+                });
+                select.disabled = false;
+                setStatus('success', `✅ Loaded ${models.length} models`);
+            }
+
+            async function populateGenerations(modelName) {
+                const select = el.generationSelect;
+                select.innerHTML = '<option value="">Select Generation...</option>';
+                select.disabled = true;
+                el.engineCapacitySelect.innerHTML = '<option value="">Select a generation first</option>';
+                el.engineCapacitySelect.disabled = true;
+                el.calculateBtn.disabled = true;
+                currentVariantData = null;
+                crspReferenceData = null;
+                currentBasePrice = null;
+                hasCRSP = false;
+                el.crspInfo.classList.remove('show');
+
+                if (!modelName) return;
+                const makeName = el.makeSelect.value;
+                const selectedModel = (window.__autoDCatalogueModels || []).find(x => x.name === modelName);
+                if (selectedModel && !selectedModel.crsp_supported) {
+                    select.innerHTML = '<option value="">CRSP pricing unavailable</option>';
+                    setStatus('warning', 'This model is in the expanded catalogue, but has no verified CRSP record. Mileage calculation is unavailable until authoritative pricing/variant data is added.');
+                    return;
+                }
+                const generations = await loadGenerations(modelName, makeName);
+                if (!generations || generations.length === 0) {
+                    select.innerHTML = '<option value="">No generations available</option>';
+                    return;
+                }
+                generations.forEach(gen => {
+                    const opt = document.createElement('option');
+                    opt.value = gen.id;
+                    const label = `${gen.code} (${gen.start_year} - ${gen.end_year || 'Present'})`;
+                    opt.textContent = label;
+                    select.appendChild(opt);
+                });
+                select.disabled = false;
+                setStatus('success', `✅ Loaded ${generations.length} generations`);
+            }
+
+            async function populateEngineCapacities(generationId) {
+                const select = el.engineCapacitySelect;
+                select.innerHTML = '<option value="">Select Engine Capacity...</option>';
+                select.disabled = true;
+                el.calculateBtn.disabled = true;
+                currentVariantData = null;
+                crspReferenceData = null;
+                currentBasePrice = null;
+                hasCRSP = false;
+                el.crspInfo.classList.remove('show');
+
+                if (!generationId) return;
+
+                let engineGroups = await loadEngineCapacities(generationId);
+
+                if (selectedFuelFilter !== 'all') {
+                    engineGroups = engineGroups.filter(group =>
+                        (group.fuel || '').toLowerCase() === selectedFuelFilter
+                    );
+                }
+
+                if (!engineGroups || engineGroups.length === 0) {
+                    select.innerHTML = '<option value="">No engine capacities match this filter</option>';
+                    setStatus('warning', 'No engine capacities match the selected fuel type');
+                    return;
+                }
+
+                engineGroups.forEach(group => {
+                    const opt = document.createElement('option');
+                    const rep = group.variants[0];
+                    opt.value = rep.crsp_id;
+                    opt.dataset.crspId = rep.crsp_id;
+                    opt.dataset.makeName = rep.make || '';
+                    opt.dataset.modelName = rep.model || '';
+                    opt.dataset.engineCc = group.engine_size_cc || '';
+                    opt.dataset.crspKes = group.crsp_kes || '';
+
+                    const fuelTypes = group.fuel ? [group.fuel] : ['Unknown'];
+                    let label = `${group.engine_size_cc}cc`;
+                    if (fuelTypes.length > 0 && fuelTypes[0] !== 'Unknown') label += ` (${fuelTypes.join('/')})`;
+                    if (group.variants.length > 1) label += ` [${group.variants.length} variants]`;
+                    opt.textContent = label;
+                    select.appendChild(opt);
+                });
+
+                select.disabled = false;
+                if (isUnlocked) el.calculateBtn.disabled = false;
+                setStatus('success', `✅ Loaded ${engineGroups.length} engine capacities`);
+            }
+
+            function displayVehicleInfo(variant) {
+                const label = getVehicleName(
+                    variant.make_name || '',
+                    variant.model_name || '',
+                    variant.variant_name || ''
+                );
+                el.vehicleLabel.textContent = label || 'Unnamed variant';
+                el.fuelPill.textContent = variant.fuel_type_name || '—';
+                el.transmissionPill.textContent = variant.transmission_type_name || '—';
+                const engineCC = variant.engine_size_cc || null;
+                el.engineCCDisplay.textContent = engineCC ? `${engineCC}cc` : '—';
+
+                if (currentBasePrice) {
+                    el.basePricePill.textContent = `CRSP Base: KES ${formatNumber(currentBasePrice)}`;
+                    el.basePricePill.style.display = 'inline-block';
+                    el.basePricePill.className = 'base-price-pill';
+                } else {
+                    el.basePricePill.textContent = '⚠️ No CRSP — Using Estimates';
+                    el.basePricePill.style.display = 'inline-block';
+                    el.basePricePill.className = 'base-price-pill estimated';
+                }
+
+                const specItems = [
+                    { label: '🔧', value: variant.trim_level || 'Standard' },
+                    { label: '⚡', value: variant.power_hp ? `${variant.power_hp} HP` : '—' },
+                    { label: '🔄', value: variant.torque_nm ? `${variant.torque_nm} Nm` : '—' },
+                    { label: '⛽', value: variant.fuel_consumption_combined ? `${variant.fuel_consumption_combined} km/L` : '—' },
+                    { label: '💺', value: variant.seats ? `${variant.seats} seats` : '—' },
+                    { label: '🚪', value: variant.doors ? `${variant.doors} doors` : '—' },
+                    { label: '🚗', value: variant.body_type_name || '—' }
+                ];
+                el.vehicleSpecs.innerHTML = specItems.map(item =>
+                    `<span class="spec-item">${escapeHTML(item.label)} <span class="spec-value">${escapeHTML(item.value)}</span></span>`
+                ).join('');
+            }
+
+            async function loadRoutes() {
+                try {
+                    if (!supabaseClient) {
+                        const client = initSupabase();
+                        if (!client) return [];
+                    }
+                    const { data, error } = await supabaseClient.from('routes').select('*').limit(12);
+                    if (!error && data) {
+                        routes = data.map(r => ({
+                            from_city: r.from_city || 'Unknown',
+                            to_city: r.to_city || 'Unknown',
+                            km: r.distance_km || r.km || 0
+                        })).filter(r => r.km > 0);
+                    }
+                    return routes;
+                } catch (error) {
+                    console.warn('Error loading routes:', error);
+                    return [];
+                }
+            }
+
+            function renderRouteChips() {
+                el.routeChips.innerHTML = '';
+                if (!routes || routes.length === 0) {
+                    el.routeChips.innerHTML = '<span style="color:var(--text-muted);font-size:9px;">No routes available</span>';
+                    return;
+                }
+                routes.slice(0, 12).forEach(r => {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.className = 'chip';
+                    chip.dataset.km = r.km;
+                    chip.innerHTML = `${escapeHTML(r.from_city || '?')} → ${escapeHTML(r.to_city || '?')} <span class="km-badge">${escapeHTML(String(r.km))}km</span>`;
+                    chip.addEventListener('click', () => {
+                        el.distanceInput.value = r.km;
+                        document.getElementById('distanceError').classList.remove('show');
+                        el.distanceInput.classList.remove('error');
+                    });
+                    el.routeChips.appendChild(chip);
+                });
+            }
+
+            // ─── VALIDATION ─────────────────────────────────────────────
+            function validateInputs() {
+                let isValid = true;
+                const distance = num(el.distanceInput.value);
+                const annualKm = num(el.annualKmInput.value);
+                const fuelPrice = num(el.fuelPriceInput.value);
+                document.querySelectorAll('.error-text').forEach(node => node.classList.remove('show'));
+                document.querySelectorAll('.form-group input, .form-group select').forEach(node => node.classList.remove('error'));
+                if (distance <= 0 || distance > 100000) {
+                    document.getElementById('distanceError').classList.add('show');
+                    document.getElementById('distanceInput').classList.add('error');
+                    isValid = false;
+                }
+                if (annualKm < 0 || annualKm > 200000) {
+                    document.getElementById('annualKmError').classList.add('show');
+                    document.getElementById('annualKmInput').classList.add('error');
+                    isValid = false;
+                }
+                if (fuelPrice < 0 || fuelPrice > 500) {
+                    document.getElementById('fuelPriceError').classList.add('show');
+                    document.getElementById('fuelPriceInput').classList.add('error');
+                    isValid = false;
+                }
+                if (!isValid) showToast('Please fix the validation errors above', 'error');
+                return isValid;
+            }
+
+            // ─── API CALL ───────────────────────────────────────────────
+            async function calculateRunningCostFromAPI(formData) {
+                const downPaymentDecimal = parseFloat(formData.down_payment_percent) / 100;
+
+                const payload = {
+                    variant_id: parseInt(formData.variant_id),
+                    distance: parseFloat(formData.distance) || 150,
+                    annual_mileage: parseFloat(formData.annual_km) || 20000,
+                    fuel_price: formData.fuel_price !== '' && Number.isFinite(parseFloat(formData.fuel_price))
+                        ? parseFloat(formData.fuel_price)
+                        : null,
+                    trip_type: formData.trip_type || 'mixed',
+                    driving_style: formData.driving_style || 'normal',
+                    usage_type: formData.usage_type || 'private',
+                    location: formData.location || 'nairobi',
+                    condition: 'good',
+                    year: parseInt(formData.year) || 2024,
+                    financed: formData.financed || false,
+                    down_payment: downPaymentDecimal,
+                    interest_rate: parseFloat(formData.interest_rate) || 16,
+                    loan_term: parseInt(formData.loan_term) || 4,
+                    years: 5,
+                    include_insurance: true,
+                    include_maintenance: true,
+                    include_tyres: true,
+                    include_depreciation: true
+                };
+
+                if (formData.purchase_price) {
+                    payload.purchase_price = parseFloat(formData.purchase_price);
+                    console.log(`💰 Using CRSP base price: KES ${payload.purchase_price}`);
+                } else {
+                    console.log('ℹ️ No CRSP base price available — API will use estimates');
+                }
+
+                console.log("📦 Running Cost Payload:", JSON.stringify(payload, null, 2));
+
+                const token = await getAccessToken();
+                const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+                if (token) headers['Authorization'] = `Bearer ${token}`;
+
+                const url = `${CONFIG.API_BASE}/running-cost/calculate`;
+                console.log('📤 Sending running cost request to:', url);
+
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify(payload),
+                    signal: AbortSignal.timeout(15000)
+                });
+
+                if (!response.ok) {
+                    let errorData;
+                    try {
+                        errorData = await response.json();
+                        if (errorData.detail) throw new Error(JSON.stringify(errorData.detail, null, 2));
+                    } catch (e) {
+                        errorData = { message: `HTTP ${response.status}` };
+                    }
+                    throw new Error(errorData.message || errorData.detail || `HTTP ${response.status}`);
+                }
+
+                const result = await response.json();
+                console.log('📥 Response data:', result);
+                return result;
+            }
+
+            // ─── RATES LOOKUP ───────────────────────────────────────────
+            async function fetchRunningCostRate(variant, annualKm) {
+                if (!supabaseClient || !variant || !variant.make_id || !variant.model_id) return null;
+                try {
+                    const today = new Date().toISOString().slice(0, 10);
+                    const { data, error } = await supabaseClient
+                        .from(CONFIG.RATES_TABLE)
+                        .select('*')
+                        .eq('make_id', variant.make_id)
+                        .eq('model_id', variant.model_id)
+                        .eq('manufacture_year', variant.manufacture_year)
+                        .lte('effective_from', today)
+                        .order('effective_from', { ascending: false });
+
+                    if (error) throw error;
+                    const candidates = (data || []).filter(rate => {
+                        const notExpired = !rate.effective_to || rate.effective_to >= today;
+                        const mileageMatches =
+                            (rate.annual_km_from == null || annualKm >= rate.annual_km_from) &&
+                            (rate.annual_km_to == null || annualKm <= rate.annual_km_to);
+                        return notExpired && mileageMatches && Number(rate.rate_per_km) > 0;
+                    });
+                    return candidates[0] || null;
+                } catch (e) {
+                    console.warn('Mileage-rate lookup unavailable; saving the calculated result without an administered rate:', e.message);
+                    return null;
+                }
+            }
+
+            // ─── SAVE FUNCTION ──────────────────────────────────────────
+            function buildCalculationRow({ result, variant, distance, annualKm, fuelPrice, rateRow }) {
+                const fuelCost = result.fuel_cost || result.fuel || 0;
+                const serviceCost = result.service_cost || result.maintenance || 0;
+                const tyreCost = result.tyre_cost || result.tyres || 0;
+                const repairCost = result.repair_cost || 0;
+                const depreciationCost = result.depreciation_cost || result.depreciation || 0;
+
+                const d = distance || 1;
+
+                const fuel_cost_per_km = fuelCost ? fuelCost / d : (rateRow?.fuel_cost_per_km ?? 0);
+                const service_cost_per_km = serviceCost ? serviceCost / d : (rateRow?.service_cost_per_km ?? 0);
+                const tyre_cost_per_km = tyreCost ? tyreCost / d : (rateRow?.tyre_cost_per_km ?? 0);
+                const repair_cost_per_km = repairCost ? repairCost / d : (rateRow?.repair_cost_per_km ?? 0);
+                const depreciation_per_km = depreciationCost ? depreciationCost / d : (rateRow?.depreciation_per_km ?? 0);
+
+                const total_cost_per_km = result.cost_per_km || result.per_km ||
+                    (fuel_cost_per_km + service_cost_per_km + tyre_cost_per_km + repair_cost_per_km + depreciation_per_km);
+
+                const annual_cost = total_cost_per_km * (annualKm || 0);
+                const monthly_cost = annual_cost / 12;
+
+                const recommended_rate_per_km = result.recommended_rate_per_km ??
+                    rateRow?.recommended_rate_per_km ??
+                    (total_cost_per_km * 1.15);
+
+                return {
+                    user_id: currentUser?.user?.id || null,
+                    engine_capacity_id: variant.variant_id,
+                    running_cost_rate_id: rateRow?.id || null,
+                    annual_mileage: annualKm || 0,
+                    fuel_price_per_liter: fuelPrice || 0,
+                    crsp_kes: currentBasePrice || null,
+                    fuel_cost_per_km: fuel_cost_per_km,
+                    service_cost_per_km: service_cost_per_km,
+                    tyre_cost_per_km: tyre_cost_per_km,
+                    repair_cost_per_km: repair_cost_per_km,
+                    depreciation_per_km: depreciation_per_km,
+                    total_cost_per_km: total_cost_per_km,
+                    annual_cost: annual_cost,
+                    monthly_cost: monthly_cost,
+                    recommended_rate_per_km: recommended_rate_per_km,
+                    calculated_at: new Date().toISOString()
+                };
+            }
+
+            async function saveCalculationResult(result, variant, distance, annualKm, fuelPrice) {
+                const rateRow = await fetchRunningCostRate(variant, annualKm);
+                const row = buildCalculationRow({ result, variant, distance, annualKm, fuelPrice, rateRow });
+                row.report_data = {
+                    result,
+                    variant,
+                    distance,
+                    annualKm,
+                    fuelPrice,
+                    generatedAt: new Date().toISOString()
+                };
+                const token = await getAccessToken();
+                if (!token) throw new Error('Your sign-in session has expired. Sign in again before saving the report.');
+                const response = await fetch(`${CONFIG.API_BASE}${CONFIG.COMPLETE_CALCULATION_PATH}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': `Bearer ${token}` },
+                    body: JSON.stringify({ service: CONFIG.SERVICE_KEY, calculation: row }),
+                    signal: AbortSignal.timeout(15000)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.saved !== true || data.consumed !== true || !data.calculation_id) {
+                    throw new Error(data.detail || data.message || `The server did not confirm the one-report transaction (HTTP ${response.status}).`);
+                }
+                console.log('One paid calculation/report committed:', data.calculation_id);
+                return data;
+            }
+
+            async function loadLatestSavedReport() {
+                if (!isAuthenticated) return false;
+                try {
+                    const token = await getAccessToken();
+                    if (!token) return false;
+                    const response = await fetch(`${CONFIG.API_BASE}${CONFIG.LATEST_REPORT_PATH}`, {
+                        headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${token}` },
+                        signal: AbortSignal.timeout(12000)
+                    });
+                    if (!response.ok) throw new Error(`Report history request failed (HTTP ${response.status})`);
+                    const payload = await response.json();
+                    const report = payload?.report;
+                    if (!report) return false;
+                    const savedVehicle = payload?.vehicle || null;
+
+                    const saved = report.report_data;
+                    if (saved?.result && saved?.variant) {
+                        const reportReference = document.getElementById('reportReference');
+                        if (reportReference) reportReference.textContent = `ADK-${new Date(report.calculated_at).getFullYear()}-${String(report.id).padStart(6,'0')}`;
+                        const reportGeneratedAt = document.getElementById('reportGeneratedAt');
+                        if (reportGeneratedAt) reportGeneratedAt.textContent = new Date(report.calculated_at).toLocaleString('en-KE',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+                        currentVariantData = saved.variant;
+                        currentBasePrice = Number(saved.variant.crsp_kes || report.crsp_kes || 0);
+                        hasCRSP = currentBasePrice > 0;
+                        if (saved.distance) el.distanceInput.value = saved.distance;
+                        if (saved.annualKm) el.annualKmInput.value = saved.annualKm;
+                        if (saved.fuelPrice !== null && saved.fuelPrice !== undefined) el.fuelPriceInput.value = saved.fuelPrice;
+                        renderResults(saved.result, saved.variant);
+                        setStatus('success', `Saved report #${report.id} restored from your account.`);
+                    } else {
+                        // Older reports created before full report snapshots were stored:
+                        // show the verified saved figures instead of silently losing them.
+                        const summary = document.getElementById('savedReportSummary') || document.createElement('div');
+                        summary.id = 'savedReportSummary';
+                        summary.className = 'result-card';
+                        summary.innerHTML = `
+                            <div class="card-title">📄 Saved Mileage Report #${escapeHTML(report.id)} <span class="badge">Archived Summary</span></div>
+                            <p style="color:var(--text-secondary);margin:0 0 12px;">Vehicle: <strong>${escapeHTML(savedVehicle ? [savedVehicle.make, savedVehicle.model, savedVehicle.trim_level].filter(Boolean).join(' ') : 'Vehicle details unavailable')}</strong> · ${escapeHTML(savedVehicle?.engine_capacity_cc || savedVehicle?.engine_capacity || '—')}cc · ${escapeHTML(savedVehicle?.fuel || '—')}</p>
+                            <div class="cost-grid">
+                                <div class="cost-item"><span class="label">Cost per km</span><span class="value">KES ${escapeHTML(formatCurrency(report.total_cost_per_km || 0))}</span></div>
+                                <div class="cost-item"><span class="label">Annual cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.annual_cost || 0))}</span></div>
+                                <div class="cost-item"><span class="label">Monthly cost</span><span class="value">KES ${escapeHTML(formatCurrency(report.monthly_cost || 0))}</span></div>
+                                <div class="cost-item"><span class="label">Annual mileage</span><span class="value">${escapeHTML(formatNumber(report.annual_mileage || 0))} km</span></div>
+                            </div>
+                            <p class="subtitle">Saved on ${escapeHTML(new Date(report.calculated_at).toLocaleString('en-KE'))}. This older report did not contain a full visual snapshot.</p>`;
+                        el.resultsPanel.prepend(summary);
+                        setStatus('success', `Archived report #${report.id} restored.`);
+                    }
+
+                    calculationInProgress = false;
+                    if (isUnlocked) {
+                        // A new confirmed payment is available. Keep the historical
+                        // report visible, but allow exactly one fresh calculation.
+                        sessionConsumed = false;
+                        hideLockOverlay();
+                        el.makeSelect.disabled = false;
+                        el.calculateBtn.disabled = false;
+                        el.sessionUsedBanner.style.display = 'none';
+                    } else {
+                        sessionConsumed = true;
+                        [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
+                            if (control) control.disabled = true;
+                        });
+                        showLockOverlay('Payment Required for Another Calculation', `Your saved report #${report.id} is available above. Your previous payment has already been used. Pay for a new session before checking another vehicle.`);
+                        showSessionUsedBanner();
+                    }
+                    return true;
+                } catch (error) {
+                    console.error('Could not restore saved mileage report:', error);
+                    return false;
+                }
+            }
+
+            async function loadSavedReportArchive() {
+                if (!isAuthenticated) return [];
+                try {
+                    const token = await getAccessToken();
+                    if (!token) return [];
+                    const response = await fetch(`${CONFIG.API_BASE}${CONFIG.REPORT_HISTORY_PATH}`, {
+                        headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${token}` },
+                        signal: AbortSignal.timeout(15000)
+                    });
+                    if (!response.ok) throw new Error(`Report archive request failed (HTTP ${response.status})`);
+                    const payload = await response.json();
+                    savedMileageReports = Array.isArray(payload.reports) ? payload.reports : [];
+                    const section = document.getElementById('savedReportArchive');
+                    const list = document.getElementById('savedReportList');
+                    const count = document.getElementById('savedReportCount');
+                    if (!section || !list) return savedMileageReports;
+                    list.replaceChildren();
+                    if (!savedMileageReports.length) {
+                        section.style.display = 'none';
+                        return [];
+                    }
+                    section.style.display = 'block';
+                    if (count) count.textContent = `${savedMileageReports.length} saved report${savedMileageReports.length === 1 ? '' : 's'}`;
+                    savedMileageReports.forEach((entry, index) => {
+                        const report = entry.report || {};
+                        const vehicle = entry.vehicle || {};
+                        const name = [vehicle.make, vehicle.model, vehicle.trim_level].filter(Boolean).join(' ') || `Vehicle record #${report.engine_capacity_id || '—'}`;
+                        const date = report.calculated_at ? new Date(report.calculated_at).toLocaleString('en-KE',{day:'2-digit',month:'short',year:'numeric'}) : 'Date unavailable';
+                        const item = document.createElement('div');
+                        item.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:8px;background:#0a0c15;';
+                        const details = document.createElement('div');
+                        details.innerHTML = `<strong style="color:var(--text-primary);">${escapeHTML(name)}</strong><div style="font-size:10px;color:var(--text-muted);margin-top:4px;">ADK-${new Date(report.calculated_at).getFullYear()}-${String(report.id).padStart(6,'0')} · ${escapeHTML(date)} · KES ${escapeHTML(formatCurrency(report.total_cost_per_km || 0))}/km</div>`;
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'banner-btn';
+                        button.textContent = 'View report';
+                        button.addEventListener('click', () => displaySavedMileageReport(index));
+                        item.append(details, button);
+                        list.append(item);
+                    });
+                    return savedMileageReports;
+                } catch (error) {
+                    console.error('Could not load mileage report archive:', error);
+                    setStatus('warning', 'Your latest report may be available, but the full report archive could not be loaded. Please refresh and try again.');
+                    return [];
+                }
+            }
+
+            function activateSavedReportReadOnlyMode() {
+                document.body.classList.add('report-view-only');
+                const header = document.getElementById('professionalReportHeader');
+                if (header && !document.getElementById('savedReportReadOnlyNotice')) {
+                    const notice = document.createElement('div');
+                    notice.id = 'savedReportReadOnlyNotice';
+                    notice.className = 'report-view-toolbar';
+                    notice.innerHTML = '<span><strong>Archived report · Read only</strong><br><small>This is your original saved report. Inputs and recalculation are disabled. Opening or printing it does not use a payment.</small></span><a href="/dashboard.html">Back to customer dashboard</a>';
+                    header.parentNode.insertBefore(notice, header);
+                }
+                const results = document.getElementById('resultsPanel');
+                if (results) results.style.display = 'block';
+            }
+
+            function openRequestedSavedReport() {
+                if (!requestedSavedReportId || !isAuthenticated) return false;
+                const index = savedMileageReports.findIndex(entry =>
+                    String(entry?.report?.id ?? entry?.id ?? '') === String(requestedSavedReportId)
+                );
+                if (index < 0) {
+                    setStatus('warning', 'That saved report could not be found in your account. Please return to the dashboard and select one of your reports.');
+                    return false;
+                }
+                displaySavedMileageReport(index);
+                activateSavedReportReadOnlyMode();
+                return true;
+            }
+
+            function displaySavedMileageReport(index) {
+                const entry = savedMileageReports[index];
+                if (!entry || !entry.report) return;
+                const report = entry.report;
+                const vehicle = entry.vehicle || {};
+                const snapshot = report.report_data;
+                const reference = `ADK-${new Date(report.calculated_at).getFullYear()}-${String(report.id).padStart(6,'0')}`;
+                const dateText = new Date(report.calculated_at).toLocaleString('en-KE',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+                const field = (id, value) => { const node = document.getElementById(id); if (node) node.textContent = value; };
+                field('reportReference', reference);
+                field('reportGeneratedAt', dateText);
+                if (snapshot?.result && snapshot?.variant) {
+                    currentVariantData = snapshot.variant;
+                    currentBasePrice = Number(snapshot.variant.crsp_kes || report.crsp_kes || 0);
+                    hasCRSP = currentBasePrice > 0;
+                    if (snapshot.distance) el.distanceInput.value = snapshot.distance;
+                    if (snapshot.annualKm) el.annualKmInput.value = snapshot.annualKm;
+                    if (snapshot.fuelPrice !== null && snapshot.fuelPrice !== undefined) el.fuelPriceInput.value = snapshot.fuelPrice;
+                    renderResults(snapshot.result, snapshot.variant);
+                    field('reportReference', reference);
+                    field('reportGeneratedAt', dateText);
+                    setStatus('success', `Saved report ${reference} opened. Viewing a report does not consume a payment.`);
+                } else {
+                    // Legacy records do not contain a full trip snapshot. Render only
+                    // values that were actually persisted; never substitute a fake
+                    // distance, trip total, insurance figure, or five-year projection.
+                    const name = [vehicle.make, vehicle.model, vehicle.trim_level].filter(Boolean).join(' ') || 'Vehicle details unavailable';
+                    const annualKm = Number(report.annual_mileage || 0);
+                    const perKm = Number(report.total_cost_per_km || 0);
+                    const annualCost = Number(report.annual_cost || 0);
+                    const monthlyCost = Number(report.monthly_cost || (annualCost / 12));
+                    const componentRates = [
+                        ['Fuel', Number(report.fuel_cost_per_km || 0)],
+                        ['Maintenance & servicing', Number(report.service_cost_per_km || 0)],
+                        ['Tyres', Number(report.tyre_cost_per_km || 0)],
+                        ['Repairs', Number(report.repair_cost_per_km || 0)],
+                        ['Depreciation', Number(report.depreciation_per_km || 0)]
+                    ];
+                    const knownRate = componentRates.reduce((sum, item) => sum + item[1], 0);
+                    const unallocatedRate = Math.max(0, perKm - knownRate);
+                    field('reportVehicleName', name);
+                    field('reportFuel', vehicle.fuel || vehicle.fuel_type || '—');
+                    field('reportEngine', vehicle.engine_capacity_cc ? `${formatNumber(vehicle.engine_capacity_cc)}cc` : (vehicle.engine_capacity || '—'));
+                    field('reportTransmission', vehicle.transmission || '—');
+                    field('reportDistance', 'Not recorded in original report');
+                    field('reportAnnualUsage', `${formatNumber(annualKm)} km`);
+                    field('reportPerKm', `KES ${formatCurrency(perKm)}`);
+                    field('reportTotalCost', 'Not recorded');
+                    field('reportAnnualCost', `KES ${formatCurrency(annualCost)}`);
+                    const summary = document.getElementById('savedReportSummary') || document.createElement('section');
+                    summary.id = 'savedReportSummary';
+                    summary.className = 'result-card';
+                    const componentRows = componentRates.map(([label, rate]) =>
+                        `<div class="cost-item"><span class="label">${escapeHTML(label)} · KES ${escapeHTML(formatCurrency(rate))}/km</span><span class="value">KES ${escapeHTML(formatCurrency(rate * annualKm))}/yr</span></div>`
+                    ).join('');
+                    const allocationRow = unallocatedRate > 0
+                        ? `<div class="cost-item"><span class="label">Unallocated historical balance · KES ${escapeHTML(formatCurrency(unallocatedRate))}/km</span><span class="value">KES ${escapeHTML(formatCurrency(unallocatedRate * annualKm))}/yr</span></div>`
+                        : '';
+                    // Legacy records did not save yearly component snapshots. Provide a
+                    // transparent flat-cost planning baseline from the persisted annual
+                    // cost only; do not invent trip distance, route, component splits,
+                    // inflation, or depreciation assumptions.
+                    const hasFiveYearBaseline = Number.isFinite(annualCost) && annualCost > 0 && Number.isFinite(annualKm) && annualKm > 0;
+                    const fiveYearRows = hasFiveYearBaseline
+                        ? Array.from({length: 5}, (_, i) => {
+                            const year = i + 1;
+                            return `<tr><td>Year ${year}</td><td>${escapeHTML(formatNumber(annualKm))} km</td><td>KES ${escapeHTML(formatCurrency(annualCost))}</td><td>KES ${escapeHTML(formatCurrency(annualCost * year))}</td></tr>`;
+                          }).join('')
+                        : '<tr><td colspan="4">A five-year baseline cannot be calculated because the saved annual cost or annual usage is unavailable.</td></tr>';
+                    const fiveYearTotal = hasFiveYearBaseline ? annualCost * 5 : null;
+                    summary.innerHTML = `
+                        <div class="card-title">📄 Archived mileage report <span class="badge">Original saved figures</span></div>
+                        <div class="cost-grid">
+                            <div class="cost-item total-item"><span class="label">Total cost per km</span><span class="value">KES ${escapeHTML(formatCurrency(perKm))}</span></div>
+                            <div class="cost-item total-item"><span class="label">Annual running cost</span><span class="value">KES ${escapeHTML(formatCurrency(annualCost))}</span></div>
+                            <div class="cost-item"><span class="label">Monthly running cost</span><span class="value">KES ${escapeHTML(formatCurrency(monthlyCost))}</span></div>
+                            <div class="cost-item"><span class="label">Annual usage</span><span class="value">${escapeHTML(formatNumber(annualKm))} km</span></div>
+                        </div>
+                        <h3 style="margin:18px 0 8px;color:var(--amber);font:600 12px 'Space Grotesk',sans-serif;">Journey assessment</h3>
+                        <div class="cost-grid">
+                            <div class="cost-item"><span class="label">Trip distance</span><span class="value">Not retained in original record</span></div>
+                            <div class="cost-item"><span class="label">Start / destination</span><span class="value">Not retained in original record</span></div>
+                            <div class="cost-item"><span class="label">Assessed trip total</span><span class="value">Not retained in original record</span></div>
+                        </div>
+                        <h3 style="margin:18px 0 8px;color:var(--amber);font:600 12px 'Space Grotesk',sans-serif;">Saved running-cost components</h3>
+                        <div class="cost-grid">${componentRows}${allocationRow}</div>
+                        <h3 style="margin:18px 0 8px;color:var(--amber);font:600 12px 'Space Grotesk',sans-serif;">5-year running-cost outlook</h3>
+                        <div class="cost-grid">
+                            <div class="cost-item total-item"><span class="label">5-year baseline total</span><span class="value">${fiveYearTotal === null ? 'Unavailable' : 'KES ' + escapeHTML(formatCurrency(fiveYearTotal))}</span></div>
+                            <div class="cost-item"><span class="label">5-year distance baseline</span><span class="value">${hasFiveYearBaseline ? escapeHTML(formatNumber(annualKm * 5)) + ' km' : 'Unavailable'}</span></div>
+                        </div>
+                        <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Year</th><th>Distance baseline</th><th>Annual cost</th><th>Cumulative cost</th></tr></thead><tbody>${fiveYearRows}</tbody></table></div>
+                        <p class="report-section-note">The five-year outlook is a flat-cost planning baseline using the saved annual cost and annual usage; it is not a newly assessed trip or a forecast with inflation, changing fuel prices, repairs, insurance, or depreciation. The original database record did not retain the trip route, trip distance, trip total, insurance allocation, or detailed yearly component projection. The unallocated balance is shown separately and is not labelled as insurance. No missing journey details or component values have been fabricated.</p>
+                        <section class="report-document-section">
+                            <h3>Report basis &amp; methodology</h3>
+                            <div class="report-document-grid">
+                                <div class="report-document-cell"><span class="doc-label">Assessment type</span><span class="doc-value">Historical record review</span></div>
+                                <div class="report-document-cell"><span class="doc-label">Currency &amp; market</span><span class="doc-value">Kenyan Shilling (KES) · Kenya</span></div>
+                                <div class="report-document-cell"><span class="doc-label">Projection method</span><span class="doc-value">Saved annual cost × 5 years</span></div>
+                            </div>
+                            <p>The archived figures above are reproduced from the original saved calculation record. The five-year baseline assumes the recorded annual cost and annual distance remain constant in each year. It does not apply inflation, fuel-price escalation, changes in utilisation, financing costs, tax, or resale proceeds.</p>
+                        </section>
+                        <section class="report-document-section">
+                            <h3>Data quality &amp; limitations</h3>
+                            <div class="report-document-note"><strong>Historical-data limitation:</strong> the original record did not preserve the journey route, trip distance, trip total, insurance allocation or detailed annual projection. These fields are intentionally reported as unavailable. This document is not a vehicle inspection, mechanical condition certificate, insurance quotation, tax opinion or guarantee of actual operating costs.</div>
+                            <p>Use this report as a planning reference only. Validate current fuel prices, maintenance quotations, insurance premiums, vehicle condition and actual journey distance before making operational or financial commitments.</p>
+                        </section>
+                        <section class="report-document-section">
+                            <h3>Document control</h3>
+                            <div class="report-document-grid">
+                                <div class="report-document-cell"><span class="doc-label">Report reference</span><span class="doc-value">${escapeHTML(reference)}</span></div>
+                                <div class="report-document-cell"><span class="doc-label">Original calculation</span><span class="doc-value">${escapeHTML(dateText)}</span></div>
+                                <div class="report-document-cell"><span class="doc-label">Document status</span><span class="doc-value">Archived · Read only</span></div>
+                            </div>
+                            <p>Prepared by Auto-D Kenya · Vehicle Data &amp; Valuation Services. This report reproduces historical saved data and does not certify the vehicle or the accuracy of information not retained in the original record.</p>
+                        </section>
+                        <p class="report-section-note">Original calculation timestamp: ${escapeHTML(dateText)} · Vehicle record: ${escapeHTML(name)}.</p>`;
+                    const hero = document.getElementById('professionalReportHeader');
+                    if (hero && summary.parentElement !== el.resultsPanel) el.resultsPanel.insertBefore(summary, hero.nextSibling);
+                    document.body.classList.add('legacy-report-view');
+                    injectWatermark(watermarkLabel());
+                    const resultsHost = el.resultsPanel;
+                    let footer = document.getElementById('mileageReportBrandFooter');
+                    if (footer) footer.remove();
+                    let qrMarkup = '';
+                    try {
+                        if (typeof qrcode === 'function') {
+                            const qr = qrcode(0, 'M');
+                            qr.addData('https://auto-d.meipressgroup.com');
+                            qr.make();
+                            qrMarkup = qr.createSvgTag(4, 2);
+                        }
+                    } catch (qrError) { console.warn('Archived mileage report QR generation unavailable:', qrError); }
+                    footer = document.createElement('footer');
+                    footer.id = 'mileageReportBrandFooter';
+                    footer.className = 'mileage-report-footer';
+                    footer.innerHTML = '<div class="footer-copy"><div class="footer-brand">AUTO-D KENYA</div><strong>VEHICLE MILEAGE &amp; RUNNING COST REPORT</strong><br>Historical report · Original saved values only · Not an inspection certificate.<br><span>Report reference: ' + escapeHTML(reference) + '</span><br>Scan to visit auto-d.meipressgroup.com</div><div class="mileage-report-qr" aria-label="QR code linking to Auto-D Kenya website">' + qrMarkup + '</div>';
+                    if (resultsHost) resultsHost.appendChild(footer);
+                    setStatus('success', `Archived report ${reference} opened. Original saved figures are displayed; unavailable historical details are clearly identified.`);
+                }
+                document.getElementById('professionalReportHeader')?.scrollIntoView({behavior:'smooth',block:'start'});
+            }
+
+            // ─── RENDER RESULTS ─────────────────────────────────────────
+            function renderResults(result, variant) {
+                if (!result) return;
+
+                const distance = result.distance || result.distance_km || 150;
+                const costPerKm = result.cost_per_km || result.per_km || 0;
+                const fuelCost = result.fuel_cost || result.fuel || 0;
+                const serviceCost = result.service_cost || result.maintenance || 0;
+                const tyreCost = result.tyre_cost || result.tyres || 0;
+                const insuranceCost = result.insurance_cost || result.insurance || 0;
+                const depreciationCost = result.depreciation_cost || result.depreciation || 0;
+
+                const tripTotal = fuelCost + serviceCost + tyreCost + insuranceCost + depreciationCost;
+                const tripCostPerKm = costPerKm > 0 ? costPerKm : tripTotal / (distance || 1);
+
+                el.tripTotal.textContent = formatCurrency(tripTotal);
+                el.tripSub.textContent = `at ${formatCurrency(tripCostPerKm)} KES/km over ${formatNumber(distance)} km`;
+                const reportVehicleName = [variant?.make_name, variant?.model_name, variant?.trim_level].filter(Boolean).join(' ') || 'Selected vehicle';
+                const reportField = (id, value) => { const node = document.getElementById(id); if (node) node.textContent = value; };
+                reportField('reportVehicleName', reportVehicleName);
+                reportField('reportFuel', variant?.fuel_type_name || result.fuel_type || '—');
+                reportField('reportEngine', variant?.engine_size_cc ? `${formatNumber(variant.engine_size_cc)}cc` : '—');
+                reportField('reportTransmission', variant?.transmission || '—');
+                reportField('reportDistance', `${formatNumber(distance)} km`);
+                reportField('reportAnnualUsage', `${formatNumber(num(el.annualKmInput.value) || 20000)} km`);
+                reportField('reportPerKm', `KES ${formatCurrency(tripCostPerKm)}`);
+                reportField('reportTotalCost', `KES ${formatCurrency(tripTotal)}`);
+                reportField('reportAnnualCost', `KES ${formatCurrency(result.annual_cost || result.annual_running_cost || tripCostPerKm * (num(el.annualKmInput.value) || 20000))}`);
+                reportField('reportGeneratedAt', new Date().toLocaleDateString('en-KE',{day:'2-digit',month:'short',year:'numeric'}));
+
+                const benchmark = result.cost_benchmarks || {};
+                const aa = benchmark.aa_reference;
+                const benchmarkRows = [
+                    ['Tyre benchmark', benchmark.tyre_set_cost_kes ? `KES ${formatCurrency(benchmark.tyre_set_cost_kes)} per set · ${formatNumber(benchmark.tyre_lifespan_km)} km · ${benchmark.tyre_tier || 'mid-range'}` : 'Fallback estimate'],
+                    ['Insurance benchmark', benchmark.annual_insurance_kes ? `KES ${formatCurrency(benchmark.annual_insurance_kes)} per year · rate ${(Number(benchmark.insurance_rate || 0) * 100).toFixed(2)}%` : 'Fallback estimate'],
+                    ['Servicing benchmark', benchmark.maintenance_estimate_per_km ? `KES ${formatCurrency(benchmark.maintenance_estimate_per_km)} per km · ${benchmark.service_class || 'standard'}` : 'Fallback estimate'],
+                    ['AA Kenya comparison', aa ? `KES ${formatCurrency(aa.rate_per_km)} per km reference · engine band ${aa.engine_cc_min}–${aa.engine_cc_max}cc` : 'No AA band for this engine size']
+                ];
+                const benchmarkEl = document.getElementById('kenyaBenchmarkDetails');
+                if (benchmarkEl) {
+                    benchmarkEl.innerHTML = benchmarkRows.map(([label, value]) =>
+                        `<div class="rec-item info"><span class="icon">📌</span><span class="rec-text"><strong>${escapeHTML(label)}:</strong> ${escapeHTML(value)}</span></div>`
+                    ).join('') + `<div class="rec-item info"><span class="icon">ℹ️</span><span class="rec-text">${escapeHTML(benchmark.source_note || 'Planning estimates; confirm current supplier and insurer quotes.')}. AA figure is comparison-only and is not included in the calculated total.</span></div>`;
+                }
+
+                const tripComponents = { 'Fuel': fuelCost, 'Maintenance & Repairs': serviceCost, 'Tyres': tyreCost, 'Insurance': insuranceCost, 'Depreciation': depreciationCost };
+                let tripHtml = '';
+                Object.entries(tripComponents).forEach(([key, value]) => {
+                    tripHtml += `<div class="cost-item"><span class="label">${escapeHTML(key)}</span><span class="value">KES ${escapeHTML(formatCurrency(value))}</span></div>`;
+                });
+                tripHtml += `<div class="cost-item total-item" style="grid-column: 1 / -1;"><span class="label">TOTAL</span><span class="value" style="color:var(--amber);">KES ${escapeHTML(formatCurrency(tripTotal))}</span></div>`;
+                el.tripCostGrid.innerHTML = tripHtml;
+
+                const perKmComponents = {
+                    'Fuel': fuelCost / (distance || 1), 'Maintenance & Repairs': serviceCost / (distance || 1),
+                    'Tyres': tyreCost / (distance || 1), 'Insurance': insuranceCost / (distance || 1),
+                    'Depreciation': depreciationCost / (distance || 1)
+                };
+                let perkmHtml = '';
+                Object.entries(perKmComponents).forEach(([key, value]) => {
+                    perkmHtml += `<div class="perkm-item"><span class="label">${escapeHTML(key)}</span><span class="value">KES ${escapeHTML(formatCurrency(value))}</span></div>`;
+                });
+                perkmHtml += `<div class="perkm-item highlight" style="grid-column:1/-1;"><span class="label">TOTAL</span><span class="value">KES ${escapeHTML(formatCurrency(tripCostPerKm))}</span></div>`;
+                el.perkmGrid.innerHTML = perkmHtml;
+
+                // 5-Year Projection
+                const fiveYearData = result.fiveYearData || result.yearly_breakdown || [];
+                const total5Year = result.five_year_total || result.total_5yr_cost || 0;
+
+                let originalCost = currentBasePrice;
+                if (!originalCost && result.purchase_price) originalCost = result.purchase_price;
+                if (!originalCost && result.original_cost) originalCost = result.original_cost;
+
+                if (!originalCost) {
+                    originalCost = result.estimated_purchase_price || 1500000;
+                    console.log('ℹ️ Using estimated purchase price:', originalCost);
+                }
+
+                const remainingValue = result.resale_value || result.current_value || originalCost * 0.4;
+
+                el.fiveYearStats.innerHTML = `
+                    <div class="stat-card-sm"><div class="label">${originalCost === currentBasePrice ? 'CRSP Price' : 'Est. Price'}</div><div class="num amber">KES ${formatCurrency(originalCost)}</div></div>
+                    <div class="stat-card-sm"><div class="label">Est. Resale Value</div><div class="num green">KES ${formatCurrency(remainingValue || 0)}</div></div>
+                    <div class="stat-card-sm"><div class="label">5-Yr Depreciation</div><div class="num red">${Math.round((1 - (remainingValue / (originalCost || 1))) * 100)}%</div></div>
+                    <div class="stat-card-sm"><div class="label">Value Retention</div><div class="num blue">${originalCost > 0 ? Math.round((remainingValue / originalCost) * 100) : 0}%</div></div>
+                    <div class="stat-card-sm"><div class="label">5-Yr Total Cost</div><div class="num amber">KES ${formatCurrency(total5Year)}</div></div>
+                `;
+
+                const tbody = el.yearlyBody;
+                tbody.innerHTML = '';
+                if (fiveYearData.length > 0) {
+                    fiveYearData.forEach((year) => {
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `
+                            <td style="text-align:left;padding:4px 8px;">Year ${year.year || 1}</td>
+                            <td style="text-align:right;padding:4px 8px;">KES ${formatCurrency(year.fuel || year.fuel_cost || 0)}</td>
+                            <td style="text-align:right;padding:4px 8px;">KES ${formatCurrency(year.service || year.maintenance || 0)}</td>
+                            <td style="text-align:right;padding:4px 8px;">KES ${formatCurrency(year.tyres || year.tyre_cost || 0)}</td>
+                            <td style="text-align:right;padding:4px 8px;">KES ${formatCurrency(year.insurance || year.insurance_cost || 0)}</td>
+                            <td style="text-align:right;padding:4px 8px;">KES ${formatCurrency(year.depreciation || year.depreciation_cost || 0)}</td>
+                            <td style="text-align:right;padding:4px 8px;font-weight:700;color:var(--amber);">KES ${formatCurrency(year.total || year.total_cost || 0)}</td>
+                            <td style="text-align:right;padding:4px 8px;font-weight:600;color:var(--green);">KES ${formatCurrency(year.value || year.remaining_value || 0)}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                }
+
+                // Commercial Rates
+                const perKm = tripCostPerKm;
+                const commercialRates = [
+                    { label: 'Private', value: perKm * 1.0, sub: 'Base rate' },
+                    { label: 'Passenger', value: perKm * 1.25, sub: '+25% wear & tear' },
+                    { label: 'Freight', value: perKm * 1.35, sub: '+35% heavy load' },
+                    { label: 'Fleet', value: perKm * 0.9, sub: '-10% bulk discount' }
+                ];
+                el.commercialGrid.innerHTML = commercialRates.map(c => `
+                    <div class="commercial-card ${c.label === 'Private' ? 'highlight' : ''}">
+                        <div class="commercial-label">${c.label}</div>
+                        <div class="commercial-value"><span class="currency">KES</span> ${formatCurrency(c.value)} <span style="font-size:10px;color:var(--text-muted);">/km</span></div>
+                        <div class="commercial-sub">${c.sub}</div>
+                    </div>
+                `).join('');
+
+                // Monthly & Annual
+                const monthlyMultiplier = 1 / 12;
+                const monthlyItems = [
+                    { label: 'Fuel', value: fuelCost * monthlyMultiplier }, { label: 'Maintenance & Repairs', value: serviceCost * monthlyMultiplier },
+                    { label: 'Tyres', value: tyreCost * monthlyMultiplier }, { label: 'Insurance', value: insuranceCost * monthlyMultiplier },
+                    { label: 'Depreciation', value: depreciationCost * monthlyMultiplier }
+                ];
+                el.monthlyGrid.innerHTML = monthlyItems.map(item => `<div class="cost-item"><span class="label">${escapeHTML(item.label)}</span><span class="value">KES ${escapeHTML(formatCurrency(item.value))}</span></div>`).join('');
+
+                const annualItems = [
+                    { label: 'Fuel', value: fuelCost }, { label: 'Maintenance & Repairs', value: serviceCost },
+                    { label: 'Tyres', value: tyreCost }, { label: 'Insurance', value: insuranceCost }, { label: 'Depreciation', value: depreciationCost }
+                ];
+                el.annualGrid.innerHTML = annualItems.map(item => `<div class="cost-item"><span class="label">${escapeHTML(item.label)}</span><span class="value">KES ${escapeHTML(formatCurrency(item.value))}</span></div>`).join('');
+
+                // RCI
+                let rciLabel, rciStars, rciClass;
+                if (tripCostPerKm <= 20) { rciLabel = 'Excellent'; rciStars = '★★★★★'; rciClass = 'excellent'; } else if (tripCostPerKm <= 35) { rciLabel = 'Good'; rciStars = '★★★★'; rciClass = 'good'; } else if (tripCostPerKm <= 50) { rciLabel = 'Average'; rciStars = '★★★'; rciClass = 'average'; } else if (tripCostPerKm <= 70) { rciLabel = 'Expensive'; rciStars = '★★'; rciClass = 'expensive'; } else { rciLabel = 'Very Expensive'; rciStars = '★'; rciClass = 'very-expensive'; }
+
+                el.rciValue.textContent = formatCurrency(tripCostPerKm) + ' KES/km';
+                el.rciValue.className = 'rci-value ' + rciClass;
+                el.rciStars.textContent = rciStars;
+                el.rciLabel.textContent = rciLabel;
+
+                // Environmental Impact
+                const fuelType = variant?.fuel_type_name || result.fuel_type || '';
+                const co2PerKm = fuelType.toLowerCase() === 'electric' ? 0 : fuelType.toLowerCase() === 'hybrid' ? 80 : fuelType.toLowerCase() === 'diesel' ? 160 : 140;
+                const co2Trip = co2PerKm * (distance || 150);
+                const fuelConsumption = result.fuel_consumption || result.consumption || (distance > 0 ? (fuelCost / (result.fuel_price || 223.96)) / distance * 100 : 0);
+
+                el.envGrid.innerHTML = `
+                    <div class="env-item"><div class="env-value">${formatNumber(co2PerKm)}</div><div class="env-label">g CO₂/km</div></div>
+                    <div class="env-item"><div class="env-value">${formatNumber(co2Trip)}</div><div class="env-label">g CO₂/trip</div></div>
+                    <div class="env-item"><div class="env-value">${fuelType || '—'}</div><div class="env-label">Fuel Type</div></div>
+                    <div class="env-item"><div class="env-value">${fuelConsumption ? fuelConsumption.toFixed(1) : '—'}</div><div class="env-label">km/L</div></div>
+                `;
+
+                // Recommendations and transparent assumption warnings
+                const recList = el.recList;
+                const recs = [];
+                const sources = result.data_sources || {};
+                const estimatedComponents = Object.entries(sources)
+                    .filter(([, source]) => String(source).toLowerCase().includes('fallback'))
+                    .map(([key]) => ({
+                        fuel: 'fuel price',
+                        maintenance_and_repairs: 'maintenance and repairs',
+                        tyres: 'tyres',
+                        insurance: 'insurance',
+                        depreciation: 'depreciation'
+                    }[key] || key));
+                if (estimatedComponents.length) {
+                    recs.push({
+                        icon: '⚠️',
+                        text: 'Estimated assumptions are being used for: ' + estimatedComponents.join(', ') +
+                            '. Ask an administrator to configure verified Kenyan rates before using this figure for reimbursement.',
+                        type: 'warning'
+                    });
+                }
+
+                if (!hasCRSP) {
+                    recs.push({ icon: '⚠️', text: 'No CRSP record found — using estimated purchase price and depreciation values.', type: 'warning' });
+                }
+
+                if (tripCostPerKm > 50) recs.push({ icon: '⚠️', text: 'High running cost detected. Consider a more fuel-efficient vehicle.', type: 'warning' });
+                else if (tripCostPerKm < 20) recs.push({ icon: '✅', text: 'Excellent running cost efficiency! Your vehicle is economical to operate.', type: 'success' });
+                if (fuelType.toLowerCase() === 'electric') recs.push({ icon: '🌱', text: 'Electric vehicle - zero emissions and lower running costs.', type: 'success' });
+                recs.push({ icon: '📊', text: `5-Year running cost: KES ${formatCurrency(total5Year)}.`, type: 'info' });
+
+                recList.innerHTML = recs.map(rec => `
+                    <div class="rec-item ${rec.type}">
+                        <span class="icon">${rec.icon}</span><span class="rec-text">${escapeHTML(rec.text)}</span>
+                        <span class="rec-tag">${rec.type === 'success' ? '✅' : rec.type === 'warning' ? '⚠️' : 'ℹ️'}</span>
+                    </div>
+                `).join('');
+
+                el.lastUpdated.textContent = new Date().toLocaleString('en-KE', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+                // Stamp the report with a watermark tied to this paid session.
+                injectWatermark(watermarkLabel());
+
+                // Add a consistent branded footer and a QR code to the official Auto-D website.
+                const resultsHost = el.resultsPanel;
+                if (resultsHost) {
+                    let footer = document.getElementById('mileageReportBrandFooter');
+                    if (footer) footer.remove();
+                    let qrMarkup = '';
+                    try {
+                        if (typeof qrcode === 'function') {
+                            const qr = qrcode(0, 'M');
+                            qr.addData('https://auto-d.meipressgroup.com');
+                            qr.make();
+                            qrMarkup = qr.createSvgTag(4, 2);
+                        }
+                    } catch (qrError) { console.warn('Mileage report QR generation unavailable:', qrError); }
+                    footer = document.createElement('footer');
+                    footer.id = 'mileageReportBrandFooter';
+                    footer.className = 'mileage-report-footer';
+                    const refNode = document.getElementById('reportReference');
+                    const reportRef = refNode ? refNode.textContent : 'AUTO-D MILEAGE';
+                    footer.innerHTML = '<div class="footer-copy"><div class="footer-brand">AUTO-D KENYA</div><strong>VEHICLE MILEAGE &amp; RUNNING COST REPORT</strong><br>Prepared for planning and budgeting. Figures are estimates based on the data and assumptions disclosed in this report.<br><span>Report reference: ' + escapeHTML(reportRef || 'AUTO-D MILEAGE') + '</span><br>Scan to visit auto-d.meipressgroup.com</div><div class="mileage-report-qr" aria-label="QR code linking to Auto-D Kenya website">' + qrMarkup + '</div>';
+                    resultsHost.appendChild(footer);
+                }
+            }
+
+            // ─── MAIN CALCULATE FUNCTION ───────────────────────────────
+            async function calculateAndRender(variant = null) {
+                if (calculationInProgress) return;
+                if (!isUnlocked || sessionConsumed) {
+                    showToast('This calculator is locked. Please pay on the dashboard to unlock a session.', 'error');
+                    showLockOverlay();
+                    return;
+                }
+                if (!variant) variant = currentVariantData;
+                if (!variant) {
+                    showToast('Please select a vehicle first', 'error');
+                    return;
+                }
+                if (!validateInputs()) return;
+
+                const distance = num(el.distanceInput.value);
+                const annualKm = num(el.annualKmInput.value) || 20000;
+                const enteredFuelPrice = String(el.fuelPriceInput.value || '').trim();
+                const fuelPrice = enteredFuelPrice === '' ? null : num(enteredFuelPrice);
+                if (fuelPrice !== null && (!Number.isFinite(fuelPrice) || fuelPrice <= 0)) {
+                    showToast('Enter a valid fuel price greater than zero, or leave it blank to use the server fuel-price source.', 'warning');
+                    return;
+                }
+
+                if (distance <= 0) {
+                    showToast('Please enter a valid distance greater than 0', 'error');
+                    return;
+                }
+
+                calculationInProgress = true;
+                el.calculateBtn.disabled = true;
+                el.calculateBtn.innerHTML = '<span class="spinner"></span> Calculating...';
+                showProgress(10, 'Preparing calculation...');
+
+                if (!currentBasePrice) {
+                    showToast('ℹ️ No CRSP record found — using estimated values', 'warning');
+                }
+
+                const inputs = {
+                    variant_id: variant.variant_id,
+                    distance: distance,
+                    annual_km: annualKm,
+                    fuel_price: fuelPrice,
+                    driving_style: el.drivingStyle.value,
+                    trip_type: el.tripType.value === 'city' ? 'urban' : el.tripType.value,
+                    usage_type: el.usageType.value,
+                    location: 'nairobi',
+                    year: parseInt(el.yearSelect.value) || 2024,
+                    financed: isFinanced,
+                    down_payment_percent: parseInt(el.downPct.value) || 30,
+                    interest_rate: parseFloat(el.rate.value) || 16,
+                    loan_term: parseInt(el.term.value) || 4,
+                    purchase_price: currentBasePrice || undefined
+                };
+
+                if (inputs.purchase_price) {
+                    console.log(`💰 Using CRSP base price: KES ${inputs.purchase_price}`);
+                } else {
+                    console.log('ℹ️ No CRSP base price — API will use estimates');
+                }
+
+                showProgress(60, 'Calling API...');
+
+                try {
+                    const result = await calculateRunningCostFromAPI(inputs);
+                    showProgress(90, 'Rendering results...');
+                    if (result) {
+                        renderResults(result, variant);
+                        showProgress(95, 'Saving calculation...');
+                        showProgress(97, 'Saving report and finalizing payment...');
+                        const completion = await saveCalculationResult(result, variant, distance, annualKm, fuelPrice);
+                        const reportRef = `ADK-${new Date().getFullYear()}-${String(completion.calculation_id).padStart(6,'0')}`;
+                        const reportReference = document.getElementById('reportReference');
+                        if (reportReference) reportReference.textContent = reportRef;
+                        const reportGeneratedAt = document.getElementById('reportGeneratedAt');
+                        if (reportGeneratedAt) reportGeneratedAt.textContent = new Date().toLocaleString('en-KE',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+                        sessionConsumed = true;
+                        isUnlocked = false;
+                        calculationInProgress = false;
+                        [el.makeSelect, el.modelSelect, el.generationSelect, el.engineCapacitySelect, el.calculateBtn].forEach(control => {
+                            if (control) control.disabled = true;
+                        });
+                        showLockOverlay('Report Saved — Session Used',
+                            `Your report #${completion.calculation_id} has been saved. This payment covers one calculation only. Return to the dashboard to pay for another report.`);
+                        showSessionUsedBanner();
+                        showProgress(100, 'Report saved and payment used!');
+                        setTimeout(hideProgress, 500);
+                        showToast(`Report #${completion.calculation_id} saved. One payment, one calculation, one report.`, 'success');
+                    } else {
+                        throw new Error('No data received from API');
+                    }
+                } catch (error) {
+                    hideProgress();
+                    console.error('❌ Calculation error:', error);
+                    showToast('Error calculating costs: ' + error.message, 'error');
+                    calculationInProgress = false;
+                    el.calculateBtn.disabled = !isUnlocked || sessionConsumed;
+                    el.calculateBtn.innerHTML = '🚀 Calculate Mileage Rate &amp; 5-Year Cost';
+                }
+            }
+
+            // ─── EXPORT ──────────────────────────────────────────────────
+            function exportData() {
+                try {
+                    const rows = Array.from(el.yearlyBody.querySelectorAll('tr')).map(tr =>
+                        Array.from(tr.children).map(td => td.textContent.trim())
+                    );
+                    const header = ['Year', 'Fuel', 'Maintenance & Repairs', 'Tyres', 'Insurance', 'Depreciation', 'Total', 'Value'];
+                    const csv = [header, ...rows].map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `auto-d-running-cost-${Date.now()}.csv`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                    showToast('📥 Data exported', 'success');
+                } catch (e) {
+                    showToast('Export failed: ' + e.message, 'error');
+                }
+            }
+
+            // ─── EVENT LISTENERS ─────────────────────────────────────────
+            function initEventListeners() {
+                // Auth
+                el.btnLogin.addEventListener('click', async () => {
+                    const email = el.authEmail.value.trim();
+                    const password = el.authPassword.value;
+                    if (!email || !password) { showToast('Please enter email and password', 'warning'); return; }
+                    await signIn(email, password);
+                    el.authEmail.value = '';
+                    el.authPassword.value = '';
+                });
+
+                el.btnSignup.addEventListener('click', async () => {
+                    const email = el.authEmail.value.trim();
+                    const password = el.authPassword.value;
+                    if (!email || !password) { showToast('Please enter email and password', 'warning'); return; }
+                    if (password.length < 6) { showToast('Password must be at least 6 characters', 'warning'); return; }
+                    await signUp(email, password);
+                    el.authEmail.value = '';
+                    el.authPassword.value = '';
+                });
+
+                el.btnSignOut.addEventListener('click', signOut);
+
+                el.btnGoToDashboard.addEventListener('click', redirectToDashboardForPayment);
+                el.btnPayAgain.addEventListener('click', () => {
+                    if (redirectTimer) clearInterval(redirectTimer);
+                    redirectToDashboardForPayment();
+                });
+
+                // Vehicle selection chain
+                el.makeSelect.addEventListener('change', async function() {
+                    const makeName = this.value;
+                    if (makeName) {
+                        await populateModels(makeName);
+                        el.modelSelect.disabled = false;
+                    }
+                });
+
+                el.modelSelect.addEventListener('change', async function() {
+                    const modelName = this.value;
+                    if (modelName) {
+                        await populateGenerations(modelName);
+                        el.generationSelect.disabled = false;
+                    }
+                });
+
+                el.generationSelect.addEventListener('change', async function() {
+                    const genId = this.value;
+                    if (genId) {
+                        await populateEngineCapacities(genId);
+                        el.engineCapacitySelect.disabled = false;
+                    }
+                });
+
+                // Engine capacity selection
+                el.engineCapacitySelect.addEventListener('change', async function() {
+                    const selectedOpt = this.options[this.selectedIndex];
+                    if (!selectedOpt || !selectedOpt.value) {
+                        el.calculateBtn.disabled = true;
+                        currentVariantData = null;
+                        crspReferenceData = null;
+                        currentBasePrice = null;
+                        hasCRSP = false;
+                        return;
+                    }
+
+                    const crspId = selectedOpt.value;
+                    const variantData = {
+                        make_name: selectedOpt.dataset.makeName || '',
+                        model_name: selectedOpt.dataset.modelName || '',
+                        engine_size_cc: parseInt(selectedOpt.dataset.engineCc) || null,
+                        crsp_kes: parseFloat(selectedOpt.dataset.crspKes) || null
+                    };
+
+                    el.calculateBtn.disabled = true;
+                    currentVariantData = null;
+                    crspReferenceData = null;
+                    currentBasePrice = null;
+                    hasCRSP = false;
+
+                    const variant = await loadVariantDetails(crspId);
+                    if (variant) {
+                        const normalize = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                        if (normalize(variant.make_name) !== normalize(el.makeSelect.value) ||
+                            normalize(variant.model_name) !== normalize(el.modelSelect.value)) {
+                            currentVariantData = null;
+                            el.calculateBtn.disabled = true;
+                            setStatus('error', 'Vehicle data mismatch. Please reselect the make and model; no calculation has been run.');
+                            showToast('Selected vehicle does not match the CRSP record. Please reselect it.', 'error');
+                            return;
+                        }
+                        currentVariantData = variant;
+                        await refreshCRSPReference(crspId, variant);
+                        await loadCurrentFuelPrice(variant.fuel_type_name || crspReferenceData?.fuel || 'petrol');
+                        if (!currentBasePrice && isUnlocked) {
+                            el.calculateBtn.disabled = false;
+                            setStatus('warning', 'No CRSP record found — calculations will use estimates');
+                        }
+                    } else {
+                        showToast('Failed to load vehicle details', 'error');
+                    }
+                });
+
+                el.fuelPriceInput.addEventListener('input', function() {
+                    fuelPriceManuallyEdited = true;
+                    if (el.fuelPriceSource) {
+                        el.fuelPriceSource.textContent = 'Custom price override · calculator will use your entered value';
+                    }
+                });
+
+                // Fuel filter
+                el.fuelFilterGroup.addEventListener('click', function(e) {
+                    const btn = e.target.closest('.fuel-filter-btn');
+                    if (!btn) return;
+                    selectedFuelFilter = btn.dataset.fuel;
+                    this.querySelectorAll('.fuel-filter-btn').forEach(b => {
+                        b.classList.toggle('active', b === btn);
+                        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+                    });
+                    if (el.generationSelect.value) populateEngineCapacities(el.generationSelect.value);
+                });
+
+                // Purchase type
+                el.btnCash.addEventListener('click', () => {
+                    isFinanced = false;
+                    el.btnCash.classList.add('active');
+                    el.btnFinanced.classList.remove('active');
+                    el.financedFields.classList.remove('show');
+                });
+                el.btnFinanced.addEventListener('click', () => {
+                    isFinanced = true;
+                    el.btnFinanced.classList.add('active');
+                    el.btnCash.classList.remove('active');
+                    el.financedFields.classList.add('show');
+                });
+                el.downPct.addEventListener('input', () => { el.valDown.textContent = `${el.downPct.value}%`; });
+                el.rate.addEventListener('input', () => { el.valRate.textContent = `${el.rate.value}%`; });
+                el.term.addEventListener('input', () => { el.valTerm.textContent = `${el.term.value} year${el.term.value == 1 ? '' : 's'}`; });
+
+                // Calculate
+                el.calculateBtn.addEventListener('click', () => calculateAndRender());
+
+                // Actions
+                el.printBtn.addEventListener('click', () => setTimeout(() => window.print(), 300));
+                el.exportBtn.addEventListener('click', exportData);
+                el.shareBtn.addEventListener('click', () => {
+                    const url = window.location.href;
+                    const text = `Auto-D Kenya Running Cost\nVehicle: ${el.vehicleLabel.textContent}\nTotal: KES ${el.tripTotal.textContent}`;
+                    if (navigator.share) {
+                        navigator.share({ title: 'Auto-D Kenya Running Cost', text, url }).catch(() => {});
+                    } else {
+                        navigator.clipboard.writeText(`${text}\n${url}`).then(() => {
+                            showToast('📋 Report copied to clipboard!', 'success');
+                        }).catch(() => showToast('Share not available', 'error'));
+                    }
+                });
+
+                // Periodic auth check
+                setInterval(async () => { await checkAuth(); }, 30000);
+            }
+
+            // ─── INIT ──────────────────────────────────────────────────
+            async function init() {
+                el.loadingOverlay.classList.add('active');
+                try {
+                    populateYearSelect();
+                    const supabaseOk = initSupabase();
+                    if (!supabaseOk) {
+                        setStatus('error', 'Connection failed — please refresh');
+                        return;
+                    }
+                    await loadCurrentFuelPrice('petrol');
+                    el.loadingStatus.textContent = 'Checking session...';
+                    await checkAuth();
+                    el.loadingStatus.textContent = 'Checking payment status...';
+                    await checkUnlockStatus();
+                    await loadLatestSavedReport();
+                    await loadSavedReportArchive();
+                    openRequestedSavedReport();
+                    el.loadingStatus.textContent = 'Loading routes...';
+                    await loadRoutes();
+                    renderRouteChips();
+                    el.lastUpdated.textContent = new Date().toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
+                    console.log('✅ Auto-D Kenya Mileage & Running Cost Calculator initialized (v9.6-pay1)');
+                    console.log(`✅ Using view: ${CONFIG.VIEW_NAME}`);
+                    console.log(`🔐 Authenticated: ${isAuthenticated ? '✅ Yes' : '❌ No'} | 🔓 Unlocked: ${isUnlocked ? '✅ Yes' : '❌ No'}`);
+                } catch (error) {
+                    console.error('Init error:', error);
+                    setStatus('error', 'Something went wrong — please refresh');
+                } finally {
+                    el.loadingOverlay.classList.remove('active');
+                }
+            }
+
+            // ─── START ──────────────────────────────────────────────────
+            document.addEventListener('DOMContentLoaded', function() {
+                initEventListeners();
+                init();
+            });
+
+        })();
+    </script>
+
+</body>
+</html>
+ on the saved data; suppress blank live-calculator panels. */
 body.legacy-report-view #resultsPanel .result-card:not(#savedReportSummary){display:none!important}
 body.legacy-report-view #savedReportSummary{display:block!important}
 body.legacy-report-view #professionalReportHeader{display:block!important}
