@@ -380,11 +380,14 @@ function calc(v){
   const basis=String(i.in_basis||'').trim(),agreed=num(i.in_agreed_amount),
    rcnVehicle=num(i.in_rcn_vehicle),rcnTaxes=num(i.in_rcn_taxes),rcnFreight=num(i.in_rcn_freight),
    rcnRegistration=num(i.in_rcn_registration),rcnExtras=num(i.in_rcn_extras),
-   rcnPhysical=num(i.in_rcn_physical),rcnFunctional=num(i.in_rcn_functional),rcnEconomic=num(i.in_rcn_economic);
+   rcnPhysical=num(i.in_rcn_physical),rcnFunctional=num(i.in_rcn_functional),rcnEconomic=num(i.in_rcn_economic),
+   structuredMarket=r.src==='weighted_comps'&&!compSet.legacy&&compSet.valid.every(c=>String(c.source||'').trim()&&String(c.date||'').trim()&&String(c.make||'').trim()&&String(c.model||'').trim()),
+   marketBenchmark=structuredMarket?r.market:null;
+  if(['Agreed value','Replacement cost'].includes(basis))r.stops=r.stops.filter(x=>x!=='Enter structured market comparables or a supported alternative base value.');
   if(basis==='Market value'){
-   if(src!=='weighted_comps')r.stops.push('Market value basis requires structured, relevant market comparables. CRSP or a manually typed base cannot replace market evidence.');
-   r.final=r.market;
-   r.basisMethod={basis:'Market value',method:'Market approach — weighted adjusted comparable evidence',marketBenchmark:r.market};
+   if(!structuredMarket)r.stops.push('Market value basis requires structured, relevant comparables with source, observation date, make and model. CRSP, legacy price-only entries or a manually typed base cannot replace market evidence.');
+   r.final=structuredMarket?r.market:null;
+   r.basisMethod={basis:'Market value',method:'Market approach — weighted adjusted comparable evidence',marketBenchmark};
   }else if(basis==='Agreed value'){
    if(!(agreed>0))r.stops.push('Enter the agreed insured value confirmed by the insurer and policyholder.');
    if(!String(i.in_agreed_reference||'').trim())r.stops.push('Enter the insurer schedule, written instruction or agreement reference for the agreed value.');
@@ -403,8 +406,8 @@ function calc(v){
    if(gross<=0||deductions>=gross)r.stops.push('Replacement cost less evidenced obsolescence must be greater than zero.');
    r.final=Math.max(0,gross-deductions);
    r.lines.push(['Equivalent replacement cost new',gross],['Physical, functional and economic obsolescence',-deductions]);
-   r.basisMethod={basis:'Replacement cost',method:'Modern-equivalent replacement cost less evidenced obsolescence (depreciated replacement cost)',replacementCostNew:gross,components:{vehicle:rcnVehicle,taxes:rcnTaxes,freight:rcnFreight,registration:rcnRegistration,extras:rcnExtras},deductions:{physical:rcnPhysical,functional:rcnFunctional,economic:rcnEconomic},totalObsolescence:deductions,marketBenchmark:r.market||null,source:i.in_rcn_source||null,evidence:i.in_rcn_evidence||null,obsolescenceEvidence:i.in_rcn_obsolescence_evidence||null};
-   if(!(r.market>0))r.warns.push('No market comparable benchmark is available to cross-check the depreciated replacement-cost indication.');
+   r.basisMethod={basis:'Replacement cost',method:'Modern-equivalent replacement cost less evidenced obsolescence (depreciated replacement cost)',replacementCostNew:gross,components:{vehicle:rcnVehicle,taxes:rcnTaxes,freight:rcnFreight,registration:rcnRegistration,extras:rcnExtras},deductions:{physical:rcnPhysical,functional:rcnFunctional,economic:rcnEconomic},totalObsolescence:deductions,marketBenchmark,source:i.in_rcn_source||null,evidence:i.in_rcn_evidence||null,obsolescenceEvidence:i.in_rcn_obsolescence_evidence||null};
+   if(marketBenchmark===null)r.warns.push('No independent market comparable benchmark is available to cross-check the depreciated replacement-cost indication.');
   }else r.stops.push('Select a valid valuation basis: Agreed value, Market value or Replacement cost.');
  }
  if(v.purpose==='PRE_LOSS'&&get2(v,'pl_inspect_basis')==='Vehicle not available: records only')r.warns.push('Vehicle was not inspected: value rests on records and earlier evidence. State the limitations clearly.');
