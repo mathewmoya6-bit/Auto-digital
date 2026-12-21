@@ -939,7 +939,22 @@ class MpesaService:
             )
             if paid_amount is None and query_confirmed:
                 paid_amount = payment.get("amount")
-            if (not receipt and not query_confirmed) or (receipt and str(receipt).startswith("MANUAL-")) or paid_amount is None:
+            if receipt and str(receipt).startswith("MANUAL-"):
+                continue
+            if not receipt and not query_confirmed:
+                # Older releases marked some query-success rows completed
+                # without retaining the provider query source. Re-query
+                # Safaricom before restoring access; never trust the old
+                # local status by itself.
+                try:
+                    await self.get_payment_status(checkout_id, user_id)
+                    access = await self.check_service_access_by_id(user_id, service["id"])
+                    if access.get("has_access"):
+                        return access
+                except Exception:
+                    logger.exception("Legacy completed payment provider re-query failed for payment %s", payment.get("id"))
+                continue
+            if paid_amount is None:
                 continue
 
             callback_phone = payment.get("paid_phone") or metadata.get("PhoneNumber") or payment.get("phone")
