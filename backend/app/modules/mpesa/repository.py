@@ -136,10 +136,15 @@ class MpesaRepository:
                 logger.exception("Invalid Safaricom transaction date; rejecting callback update")
                 raise ValueError("Invalid M-Pesa transaction date")
 
+        # Callback payloads contain customer phone and transaction data.
+        # Keep operational logs to non-sensitive payment state only.
         logger.info(
-            "Updating payment %s with %s",
+            "Updating payment checkout=%s status=%s result_code=%s receipt_present=%s amount_present=%s",
             checkout_request_id,
-            update,
+            update.get("status"),
+            update.get("result_code"),
+            bool(update.get("mpesa_receipt")),
+            update.get("paid_amount") is not None,
         )
 
         # supabase-py update builders return a SyncFilterRequestBuilder;
