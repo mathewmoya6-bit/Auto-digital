@@ -728,20 +728,24 @@ function shrink(f){return new Promise(res=>{const im=new Image();im.onload=()=>{
 /* ---------- Attachments: vehicle photos and logbook/documents are kept separate ---------- */
 /* [tag, label, required, allows several files] */
 const SHOTS=[['fl','Front-left corner',1],['fr','Front-right corner',1],['rl','Rear-left corner',1],['rr','Rear-right corner',1],['chassis','Chassis plate',1],['engine','Engine bay',1],['odo','Odometer reading',1],['other','Other photos (damage, accessories, tyres)',0,1]];
-const DOCSL=[['instr','Instruction letter',0],['logbook','Logbook / registration certificate',1],['sticker','Insurance sticker / certificate',0],['id','Owner ID (kept on file, not printed)',0],['kra','KRA PIN certificate (kept on file, not printed)',0],['docs','Export certificate or other documents',0,1]];
+const DOCSL=[['instr','Instruction letter',0],['logbook','Logbook / registration certificate',1],['agreement','Insurer / policyholder agreed-value schedule or written confirmation',0],['replacement_quote','Equivalent replacement vehicle quotation / supplier evidence',0],['sticker','Insurance sticker / certificate',0],['id','Owner ID (kept on file, not printed)',0],['kra','KRA PIN certificate (kept on file, not printed)',0],['docs','Export certificate or other documents',0,1]];
 function getMedia(v){const i=v.inputs;if(!i.media){i.media={};if((i.photos||[]).length)i.media.other=[...i.photos]}return i.media}
 function syncMedia(v){const m=getMedia(v),f=L=>L.flatMap(x=>(m[x[0]]||[]).map(mp));v.inputs.photos=f(SHOTS);v.inputs.docs=f(DOCSL)}
 function mediaMissing(v){const m=getMedia(v),pi=ITEMS.find(t=>t.code==='photos'),si=ITEMS.find(t=>t.code==='scans'),
  pr=pi&&lvl(pi,v.purpose)==='R',dr=si&&lvl(si,v.purpose)==='R',o=[];
  SHOTS.forEach(x=>{if(pr&&x[2]&&!(m[x[0]]||[]).length)o.push('Photo: '+x[1])});
- DOCSL.forEach(x=>{if(dr&&x[2]&&!(m[x[0]]||[]).length)o.push('Document: '+x[1])});return o}
+ DOCSL.forEach(x=>{if(dr&&x[2]&&!(m[x[0]]||[]).length)o.push('Document: '+x[1])});
+ if(v.purpose==='PRE_INSURANCE'&&v.inputs.in_basis==='Agreed value'&&!(m.agreement||[]).length)o.push('Document: insurer / policyholder agreed-value schedule or written confirmation');
+ if(v.purpose==='PRE_INSURANCE'&&v.inputs.in_basis==='Replacement cost'&&!(m.replacement_quote||[]).length)o.push('Document: equivalent replacement vehicle quotation / supplier evidence');
+ return o}
 function slotHTML(kind,d,m){const t=d[0],a=m[t]||[],doc=kind==='doc';
  return `<div style="padding:10px 0;border-top:1px solid rgba(148,163,184,.2)"><div><b>${esc(d[1])}</b>${d[2]?' <span class="sm">(required)</span>':''} <span class="${a.length?'sm':(d[2]?'neg':'sm')}">${a.length?'✓ '+a.length+' attached':(d[2]?'⚠ Missing':'Not attached')}</span></div>
  ${a.map((p,x)=>`<div class="sm">${esc(mp(p).split('/').pop().replace(/^\d+_/,''))} · <a href="#" onclick="rmMedia('${t}',${x});return false">Remove</a></div>`).join('')}
  <input type="file" id="mf_${t}" accept="${doc?'image/*,application/pdf':'image/*'}" ${doc?'':'capture="environment"'} ${d[3]?'multiple':''} onchange="upSlot('${t}')"></div>`}
+function docSlots(v){return DOCSL.map(d=>{const required=(d[0]==='agreement'&&v.purpose==='PRE_INSURANCE'&&v.inputs.in_basis==='Agreed value')||(d[0]==='replacement_quote'&&v.purpose==='PRE_INSURANCE'&&v.inputs.in_basis==='Replacement cost');return required?[d[0],d[1],1,d[3]]:d})}
 function mediaHTML(v){const m=getMedia(v);
  return `<div class="card"><h2>1. Vehicle photos</h2><p class="sm">Photos of the vehicle only. Use one slot per shot so the reviewer knows what each photo shows. Do not put the logbook or ID here.</p>${SHOTS.map(d=>slotHTML('photo',d,m)).join('')}</div>
- <div class="card"><h2>2. Logbook and documents</h2><p class="sm">Attach the logbook (or export certificate) here, separate from the vehicle photos. Capture the full page, flat and readable. Image or PDF.</p>${DOCSL.map(d=>slotHTML('doc',d,m)).join('')}</div>`}
+ <div class="card"><h2>2. Logbook and documents</h2><p class="sm">Attach the logbook (or export certificate) here, separate from the vehicle photos. Capture the full page, flat and readable. Image or PDF.</p>${docSlots(v).map(d=>slotHTML('doc',d,m)).join('')}</div>`}
 async function upSlot(tag){
  const el=$('#mf_'+tag),fs=[...((el&&el.files)||[])];if(!fs.length)return;
  const doc=!!DOCSL.find(x=>x[0]===tag),def=(doc?DOCSL:SHOTS).find(x=>x[0]===tag),multi=!!def[3];
