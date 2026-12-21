@@ -904,11 +904,44 @@
                 headers: { 'Authorization': `Bearer ${session.access_token}`, 'Accept': 'application/json' }
             });
             const payload = await response.json();
-            if (!response.ok) throw new Error(payload.detail || 'Could not load valuation reports.');
-            const reports = (Array.isArray(payload) ? payload : (payload.items || payload.reports || []))
-                .filter(report => String(report.report_type || '').toLowerCase() === 'valuation');
+            if (!response.ok) throw new Error(payload.detail || payload.message || 'Could not load valuation reports.');
+
+            // The API normally returns an array. Accept common wrapped response
+            // shapes as well, then fall back to the authenticated customer's own
+            // RLS-protected reports row if the API history is empty.
+            const unwrapReports = value => {
+                if (Array.isArray(value)) return value;
+                if (!value || typeof value !== 'object') return [];
+                if (Array.isArray(value.reports)) return value.reports;
+                if (Array.isArray(value.items)) return value.items;
+                if (Array.isArray(value.data)) return value.data;
+                if (value.data && typeof value.data === 'object') return unwrapReports(value.data);
+                if (value.result && typeof value.result === 'object') return unwrapReports(value.result);
+                return [];
+            };
+            const isValuationReport = report => {
+                const type = String(report?.report_type || report?.type || '').trim().toLowerCase();
+                const title = String(report?.title || '').toLowerCase();
+                return type === 'valuation' || type === 'vehicle_valuation' ||
+                    (!type && (title.includes('valuation') || title.includes('instant vehicle value')));
+            };
+            let reports = unwrapReports(payload).filter(isValuationReport);
+
             if (!reports.length) {
-                target.innerHTML = '<div class="empty-state"><div class="empty-icon">💰</div><div class="empty-title">No saved valuation reports yet</div><p>Complete a paid Instant Vehicle Value check and the finished report will be saved here.</p></div>';
+                const { data: ownReports, error: ownReportsError } = await client
+                    .from('reports')
+                    .select('id,report_type,title,status,created_at')
+                    .eq('user_id', currentUser.id)
+                    .order('created_at', { ascending: false });
+                if (ownReportsError) {
+                    console.warn('Customer-owned valuation report fallback unavailable:', ownReportsError);
+                } else {
+                    reports = (ownReports || []).filter(isValuationReport);
+                }
+            }
+
+            if (!reports.length) {
+                target.innerHTML = '<div class="empty-state"><div class="empty-icon">💰</div><div class="empty-title">No saved valuation reports yet</div><p>Your completed Instant Vehicle Valuation reports will appear here. Use Refresh to check again.</p></div>';
                 return;
             }
             const safe = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -1159,6 +1192,7 @@
         await loadHistory();
         await loadCustomerReports();
         await loadOwnershipReports();
+        await loadValuationReports();
         showToast('🔄 Dashboard refreshed', 'info');
     };
 
