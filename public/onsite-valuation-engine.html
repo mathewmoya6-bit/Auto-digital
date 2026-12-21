@@ -1016,6 +1016,7 @@ function schedHTML(v,r,pr){const p=P[v.purpose],i=v.inputs||{},nv=!!p.noval,q=r.
   h+=`<h3>Calculation</h3><div class="row"><span>${r.src==='crsp'?'KRA CRSP base'+(i.crsp_id?` (record ${esc(i.crsp_id)}${i.crsp_ref?', ref. year '+esc(i.crsp_ref):''})`:' (manual entry)'):r.src==='manual'?'Manual base value':r.src==='book'?'Book value (fleet register)':`Market base (${r.n} comparables)`}</span><b>${KES(r.base)}</b></div>`+(r.lines||[]).map(l=>`<div class="row"><span>${esc(l[0])}</span><b class="${l[1]<0?'neg':'pos'}">${l[1]<0?'-':'+'}${KES(Math.abs(l[1]))}</b></div>`).join('')+`<div class="row"><span><b>Assessed value</b></span><b>${KES(v.approved??r.final)}</b></div>`;
   h+=ratioHTML(v,r)}
  if(pr.check)h+=ckHTML(v);
+ h+=inspectionReportHTML(v);
  if(issues.length)h+=`<h3>Issues found</h3>${issues.map(t=>kv(esc(t.label)+(v.answers[t.code]==='major'?' [MAJOR]':''),v.notes[t.code]||'Issue')).join('')}`;
  if((r.warns||[]).length)h+=`<h3>Warnings</h3>${r.warns.map(w=>`<div class="row"><span>${esc(w)}</span></div>`).join('')}`;
  h+=kv('Independence declaration',i.conflict);
@@ -1145,6 +1146,21 @@ const repMail=()=>{location.href='mailto:?subject='+encodeURIComponent(BRAND.nam
 /* ---------- Full checklist, valuation inputs, page-2 signature ---------- */
 const kfd=d=>d?new Date(d).toLocaleDateString('en-KE',{day:'numeric',month:'long',year:'numeric'}):'-';
 const CKL={ok:'OK',issue:'Minor issue',major:'Major defect',na:'N/A'};
+function inspectionReportHTML(v){
+ const i=v.inputs||{},rows=[
+ ['Inspection scope',i.inspect_scope],['Test methods / operating conditions',i.inspect_method],
+ ['Tyre tread depth FL (mm)',i.inspect_tread_fl],['Tyre tread depth FR (mm)',i.inspect_tread_fr],
+ ['Tyre tread depth RL (mm)',i.inspect_tread_rl],['Tyre tread depth RR (mm)',i.inspect_tread_rr],
+ ['Brake pad thickness (mm)',i.inspect_pad_mm],['Brake disc thickness (mm)',i.inspect_disc_mm],
+ ['Battery resting voltage (V)',i.inspect_batt_rest],['Battery charging voltage (V)',i.inspect_batt_charge],
+ ['Brake test result',i.inspect_brake_result],['Emissions test result',i.inspect_emissions_result],
+ ['Applicable limits / interpretation',i.inspect_limits],['Equipment and calibration register',i.inspect_equipment_log]
+ ].filter(x=>String(x[1]??'').trim()!=='');
+ if(!rows.length)return '';
+ return '<h3>Measured inspection results and equipment</h3><p class="sm">Only the readings and tests listed below were recorded. Blank or unlisted tests were not evidenced in this report.</p>'+
+ rows.map(x=>'<div class="row"><span>'+esc(x[0])+'</span><b style="white-space:pre-wrap;text-align:right">'+esc(x[1])+'</b></div>').join('');
+}
+
 function ckHTML(v){const p=P[v.purpose],A=v.answers||{},N=v.notes||{},c={ok:0,issue:0,major:0,na:0,nc:0};
  const secs=SECS.map(([s,items])=>{const rows=items.filter(t=>{const L=lvl({2:t[2]},v.purpose);return L!=='-'&&(!p.lean||L==='R')}).map(t=>{
    const a=A[t[0]]||'',L=lvl({2:t[2]},v.purpose),k=CKL[a]?a:'nc';c[k]++;
@@ -1356,6 +1372,7 @@ function stdHTML(v,r){
  <p class="sm" style="color:inherit">${nv?'This inspection was carried out within the scope agreed with the client.':'Prepared with reference to selected principles in the International Valuation Standards (IVS) framework for scope of work, bases of value, valuation approaches and reporting. This statement does not represent that the report, Auto-D or the signatory is certified or independently assessed as compliant with IVS or RICS requirements. Market value means the estimated amount for which the asset should exchange on the valuation date between a willing buyer and a willing seller in an arm\'s-length transaction after proper marketing, where the parties had each acted knowledgeably, prudently and without compulsion.'}</p>
  <p class="sm" style="color:inherit">Extent of investigation: the inspection procedures, documents, photographs, tests and market evidence actually recorded in this report and its schedules. No test or road test should be assumed unless it is expressly recorded. Documents supplied${nv?'':', '+(r.n||0)+' market comparable'+((r.n||0)===1?'':'s')+(i.crsp?' and the KRA CRSP as a reference'+(i.crsp_ref?' (reference year '+esc(i.crsp_ref)+')':''):'')}. Adjustments marked provisional rest on the valuer's judgement and are disclosed above.</p>
  ${basisDisclosure}
+ <p class="sm" style="color:inherit">Kenyan inspection scope: the checklist is an Auto-D internal inspection aid informed by the broad subject areas of KS 1515:2000, which KEBS currently lists in its webstore. This is not a clause-by-clause KS conformity assessment. The 2025 DKS 1515 draft is not treated here as an adopted Kenya Standard. This report is not an NTSA statutory inspection certificate, roadworthiness sticker or KEBS conformity certificate. IRA registration of the business and professional credentials of the signatory must be verified separately; this software does not certify either.</p>
  <p class="sm" style="color:inherit">Kenyan inspection scope: the checklist is an Auto-D internal inspection aid informed by the broad subject areas of KS 1515:2000, which KEBS currently lists in its webstore. This is not a clause-by-clause KS conformity assessment. The 2025 DKS 1515 draft is not treated here as an adopted Kenya Standard. This report is not an NTSA statutory inspection certificate, roadworthiness sticker or KEBS conformity certificate. IRA registration of the business and professional credentials of the signatory must be verified separately; this software does not certify either.</p>
  <p class="sm" style="color:inherit">Use and reliance: this report is for the stated client and intended use only. No responsibility is accepted to any third party, and it must not be reproduced or relied on for another purpose without written consent.</p>
  ${legal?'<p class="sm" style="color:inherit">Expert declaration: the valuer understands that the duty is to give independent, impartial opinion to the court or forum, overriding any obligation to the party who instructed them. The opinion is the valuer\'s own and the independence declaration above is true.</p>':''}`}
