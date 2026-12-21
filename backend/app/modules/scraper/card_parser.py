@@ -38,7 +38,7 @@ def _text(node: Tag) -> str:
 def _vehicle_identity(raw: str) -> tuple[str, str, Optional[int], str]:
     value = re.sub(r"^\s*\d+\s*Pics?\s*", "", raw, flags=re.I)
     value = re.sub(r"\bView Detail\b.*$", "", value, flags=re.I).strip()
-    value = re.sub(r"\b(?:KShs?|KES)\.?\s*[\d,.]+.*$", "", value, flags=re.I).strip()
+    value = re.sub(r"\b(?:KShs?|KES)\.?\s*[\d,.]+", "", value, flags=re.I).strip()
     value = re.sub(r"\s+", " ", value)
 
     make = ""
