@@ -4197,9 +4197,10 @@
   </div>
   <div class="card" style="margin-bottom:28px;">
     <div class="card-header"><h3>Onsite pricing by purpose</h3><span class="badge badge-info" id="osPriceBadge">Loading</span></div>
-    <p class="sub" style="margin-bottom:12px;font-size:12px;color:var(--text-muted);">Fee per onsite valuation. Changes apply to new valuations only.</p>
+    <p class="sub" style="margin-bottom:12px;font-size:12px;color:var(--text-muted);">Manage the customer fee for each onsite service. Enter a whole-number amount in KES and select Active to offer the service. An active service must have a fee greater than zero. Changes apply to new valuations and payment requests only; existing payments and valuations retain their original amounts.</p>
+    <div class="welcome-banner" style="margin-bottom:14px"><div><b>Administrator control</b><p>Services with no configured positive fee must remain inactive. Save each service separately; the table refreshes from the database after saving.</p></div></div>
     <div class="data-table-wrap"><table class="data-table">
-      <thead><tr><th>Purpose</th><th>Fee (KES)</th><th>Active</th><th>Updated</th><th></th></tr></thead>
+      <thead><tr><th>Service purpose</th><th>Fee (KES)</th><th>Available to customers</th><th>Last updated</th><th>Action</th></tr></thead>
       <tbody id="osPriceBody"><tr class="row-empty"><td colspan="5">Loading...</td></tr></tbody>
     </table></div>
   </div>`;
@@ -4413,8 +4414,8 @@
     $('osPriceBody').innerHTML = PK.map(k => {
       const p = prices.find(x => x.purpose === k) || {};
       return `<tr><td>${PN[k]}</td>
-        <td><input class="mini-input os-price" type="number" min="0" step="50" value="${p.price ?? ''}"></td>
-        <td><input class="os-active" type="checkbox" ${p.active === false ? '' : 'checked'}></td>
+        <td><input class="mini-input os-price" type="number" min="1" step="1" inputmode="numeric" aria-label="Fee in Kenyan shillings for ${PN[k]}" value="${p.price ?? ''}" placeholder="Enter fee"></td>
+        <td><label style="display:flex;align-items:center;gap:7px"><input class="os-active" type="checkbox" ${p.active === false || !(Number(p.price)>0) ? '' : 'checked'}> Active</label></td>
         <td>${when(p.updated_at)}</td>
         <td><button class="mini-btn approve" data-act="saveprice" data-id="${k}">Save</button></td></tr>`;
     }).join('');
@@ -4894,9 +4895,11 @@
     }
 
     if (act === 'saveprice') {
-      const row = b.closest('tr'), price = Number(row.querySelector('.os-price').value),
-            active = row.querySelector('.os-active').checked;
-      if (!(price >= 0) || row.querySelector('.os-price').value === '') return toast('Enter a valid fee', 'error');
+      const row = b.closest('tr'), rawPrice = row.querySelector('.os-price').value.trim(),
+            price = Number(rawPrice), active = row.querySelector('.os-active').checked;
+      if (!rawPrice || !Number.isSafeInteger(price) || price <= 0)
+        return toast('Enter a whole-number fee greater than zero (KES).', 'error');
+      if (active && price <= 0) return toast('An active service must have a positive fee.', 'error');
       let { error } = await c.rpc('admin_set_pricing', { p_purpose: id, p_price: price, p_active: active });
       if (error) {
         const u = await c.from('onsite_pricing').upsert({ purpose: id, price, active, updated_at: new Date().toISOString() }, { onConflict: 'purpose' }).select();
