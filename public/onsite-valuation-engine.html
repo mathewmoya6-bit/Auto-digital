@@ -240,6 +240,7 @@ const P={
 const MAP={TECHNICAL_BRIEF:'BANK',DUTY:'SALE',INS:'PRE_INSURANCE',CLAIM:'ACCIDENT',LEGAL:'COURT',AUCT:'AUCTION'};
 const pc=c=>MAP[c]||c;
 const pn=c=>(P[pc(c)]||{n:c}).n;
+const LV=(required=[],optional=[])=>PK.map(k=>required.includes(k)?'R':optional.includes(k)?'O':'-').join('');
 const SECS=[
  ['Admin and consent',[['consent','Data Protection Act consent recorded','RRRRRRRRRRRR']]],
  ['Identity and documents',[
@@ -290,6 +291,16 @@ const SECS=[
   ['struct','Chassis alignment, welds, repairs','RRROOORRRRRO'],
   ['fire','Flood or fire damage signs','RRROOORRRRRO'],
   ['dmg_est','Damage extent and repair estimate','--R-----OOO-']]],
+ ['Roadworthiness and environmental observations',[
+  ['steer','Steering wheel, linkage and excessive play',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])],
+  ['wipers','Windscreen, wipers, washers and mirrors',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])],
+  ['hornbelt','Horn, seat belts, doors and emergency exits (if fitted)',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])],
+  ['exhaust','Exhaust system, visible smoke and emissions evidence',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])],
+  ['underbody','Underbody, fuel lines and structural corrosion',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])],
+  ['speedo','Speedometer and instrument warning indicators',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])],
+  ['braketest','Brake performance test (only where suitable equipment is available)',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])],
+  ['emissiontest','Measured emissions test (only where test equipment is available)',LV(['FULL_MECHANICAL'],['PRE_INSURANCE','ACCIDENT','SALE','BANK','FLEET'])]
+ ]],
  ['Road test and evidence',[
   ['road','Road test: acceleration, braking, steering pull','ORO-OORRORRR'],
   ['photos','Photos: 4 corners, chassis plate, engine bay, odometer','RRRORRRRRRRR'],
@@ -544,7 +555,7 @@ function retHTML(){
  return `<div class="card"><h2>Returned by approver (${S.ret.length})</h2><p class="sm">Reports an approver or admin sent back for correction or declined, with their notes. Open one to read the full note${S.ret.some(d=>d.officer_id!==S.user.id)?'. Reports from other officers in your office are view-only':' and fix it'}.</p>${rows}</div>`}
 
 /* ---------- Service-specific forms (same config can be seeded in valuation_form_configs) ---------- */
-let PF_VER='pf-2.2';const ENGINE='onsite-3.2.0';const METHOD='AD-MKT-1.1';
+let PF_VER='pf-2.3';const ENGINE='onsite-3.3.0';const METHOD='AD-MKT-1.1';const INSPECTION_METHOD='INS-KE-1.0';
 const PFT={t:'text',n:'number',d:'date',x:'textarea',s:'select'};
 const PFD={
 "PRE_INSURANCE":["in_insurer|Insurance company|t|R","in_holder|Proposer / policyholder|t|R","in_status|Cover status|s|R|New cover,Renewal","in_policy|Policy number (renewals)|t|O","in_type|Insurance type|s|R|Comprehensive,Third party fire and theft,Third party only","in_basis|Value basis|s|R|Agreed value,Market value,Replacement cost","in_prev|Previous insurer and claims history|x|O","in_mods|Accessories and modifications|x|O","in_items|Separately insurable items (one per line, as Item: value)|x|O","in_evidence|Replacement-cost evidence|x|O"],
@@ -666,6 +677,7 @@ function formView(){
  </div><p><button class="noprint" onclick="geo()">Capture location</button> <span class="sm" id="geo">${esc(v.inputs.location||'')}</span></p></div>
  ${pricing}
  ${SECS.map(([s,items])=>{const rows=items.filter(t=>{const L=lvl({2:t[2]},v.purpose);return L!=='-'&&(!p.lean||L==='R')}).map(t=>row({code:t[0],label:t[1],lv:t[2]}));return rows.length?`<div class="card"><h2>${s}</h2>${rows.join('')}</div>`:''}).join('')}
+ ${inspectionEvidenceHTML(v)}
  <div id="media">${mediaHTML(v)}</div>
  <div class="card"><h2>Notes</h2>
  ${profile(v).comment?`<label>Comments printed on the report (optional: if blank, a sentence is generated from the checklist grade)<textarea data-k="i.comments" rows="2">${esc(v.inputs.comments||'')}</textarea></label><br>`:''}<label>Valuer notes, assumptions and limiting conditions<textarea data-k="i.remarks" rows="3">${esc(v.inputs.remarks||'')}</textarea></label></div></div><div id="bar"></div>`;
@@ -805,7 +817,7 @@ async function save(fin,quiet){
  if(fin){const need=[['client','client / instructing party'],['use','intended use'],['conflict','independence declaration']].filter(([k])=>!String(v.inputs[k]||'').trim()).map(x=>x[1]);if(need.length)return alert('Complete before finalising: '+need.join(', ')+'.')}
  if(fin){const mm=mediaMissing(v);if(mm.length)return alert('Attach before submitting:\n- '+mm.join('\n- '))}
  if(fin&&!confirm('Submit for senior review? You cannot edit it while it is under review.'))return;
- v.inputs.officer_name=v.inputs.officer_name||S.prof.full_name;v.inputs.form_version=v.inputs.form_version||PF_VER;v.inputs.calculation_engine=ENGINE;v.inputs.methodology_version=METHOD;v.inputs.officer_licence=v.inputs.officer_licence??(S.prof.licence_no||'');
+ v.inputs.officer_name=v.inputs.officer_name||S.prof.full_name;v.inputs.form_version=v.inputs.form_version||PF_VER;v.inputs.calculation_engine=ENGINE;v.inputs.methodology_version=METHOD;v.inputs.inspection_methodology_version=INSPECTION_METHOD;v.inputs.officer_licence=v.inputs.officer_licence??(S.prof.licence_no||'');
  const usr=await liveUser();if(!usr)return;
  const body={client_id:v.client_id||null,purpose:v.purpose,vehicle:v.vehicle,inputs:v.inputs,answers:v.answers,notes:v.notes,result:{},final_value:P[v.purpose].noval?null:Math.round(r.final),range_low:null,range_high:null,confidence:null};
  let data=null,error=null;
@@ -1139,10 +1151,35 @@ function ckHTML(v){const p=P[v.purpose],A=v.answers||{},N=v.notes||{},c={ok:0,is
    return`<div class="ckr"><span class="ckl">${esc(t[1])}${L==='R'?' <i>*</i>':''}</span><span class="cks ${k}">${CKL[a]||'Not checked'}</span><span class="ckn">${esc(N[t[0]]||'')}</span></div>`}).join('');
   return rows?`<div class="cksec"><div class="ckh">${esc(s)}</div>${rows}</div>`:''}).join('');
  const tot=c.ok+c.issue+c.major+c.na+c.nc;
- return`<h3 style="margin-top:14px">Inspection checklist</h3><div class="sm">${tot} checks · ${c.ok} OK · ${c.issue} minor issue${c.issue===1?'':'s'} · ${c.major} major defect${c.major===1?'':'s'} · ${c.na} N/A · ${c.nc} not checked. * marks a check required for this service.</div>${secs}`}
+ return`<h3 style="margin-top:14px">Inspection checklist</h3><div class="sm">Checklist topics are an Auto-D internal inspection aid informed by the broad scope of KS 1515:2000. This is not a clause-by-clause conformity assessment. ${tot} checks · ${c.ok} OK · ${c.issue} minor issue${c.issue===1?'':'s'} · ${c.major} major defect${c.major===1?'':'s'} · ${c.na} N/A · ${c.nc} not checked. * marks a check required for this service.</div>${secs}`}
+function inspectionEvidenceHTML(v){
+ const i=v.inputs||{};
+ const field=(key,label,unit,type)=>'<label>'+label+(unit?' ('+unit+')':'')+'<input data-k="i.'+key+'" type="'+(type||'number')+'" value="'+esc(i[key]??'')+'" '+((type||'number')==='number'?'step="any"':'')+'></label>';
+ const area=(key,label,rows)=>'<label style="grid-column:1/-1">'+label+'<textarea data-k="i.'+key+'" rows="'+(rows||3)+'">'+esc(i[key]||'')+'</textarea></label>';
+ return '<div class="card"><h2>Measured inspection results and equipment</h2>'+
+ '<p class="sm">Record only tests actually performed. Leave unperformed tests blank; never estimate a reading. State the test method and applicable manufacturer/technical limits. These fields support condition assessment and do not themselves certify roadworthiness.</p>'+
+ '<div class="grid">'+
+ F('i.inspect_scope','Inspection scope',['Visual inspection only','Visual + road test','Diagnostic scan','Vehicle lift / underbody inspection','Brake performance test','Emissions test','Combined tests (describe below)'])+
+ area('inspect_method','Test methods, operating conditions and limitations',2)+
+ field('inspect_tread_fl','Tyre tread depth — front left','mm')+field('inspect_tread_fr','Tyre tread depth — front right','mm')+
+ field('inspect_tread_rl','Tyre tread depth — rear left','mm')+field('inspect_tread_rr','Tyre tread depth — rear right','mm')+
+ field('inspect_pad_mm','Brake pad thickness (record axle / wheel in notes)','mm')+field('inspect_disc_mm','Brake disc thickness (record axle / wheel in notes)','mm')+
+ field('inspect_batt_rest','Battery resting voltage','V')+field('inspect_batt_charge','Charging voltage with engine running','V')+
+ field('inspect_brake_result','Brake test result / measured efficiency','','text')+field('inspect_emissions_result','Emissions test result / measured values','','text')+
+ area('inspect_limits','Applicable manufacturer limits, reference specifications and interpretation',2)+
+ area('inspect_equipment_log','Equipment register — one instrument per line: test / instrument, make and model, serial or asset ID, calibration status, certificate reference, calibration date and due date. If not calibrated, state this.',3)+
+ '</div><p class="sm">Calibration status must be supported by the instrument certificate or documented verification. A functional check is not the same as traceable calibration. No calibration claim is inferred from entering an instrument serial number.</p></div>';
+}
+
 function inHTML(v){const p=P[v.purpose];if(p.noval)return'';const i=v.inputs||{},has=k=>(p.adj||'').split(/\s+/).includes(k),rows=[];
  const add=(l,x)=>{if(String(x??'').trim()!=='')rows.push([l,String(x)])},money=x=>String(x??'').trim()===''?'':KES(num(x));
  add('KRA CRSP value (reference)',money(i.crsp));add('Manual base value',money(i.manual));
+ add('Inspection scope',i.inspect_scope);add('Inspection method / test conditions',i.inspect_method);
+ add('Measured tyre tread depths (mm)',[['FL',i.inspect_tread_fl],['FR',i.inspect_tread_fr],['RL',i.inspect_tread_rl],['RR',i.inspect_tread_rr]].filter(x=>String(x[1]??'').trim()!=='').map(x=>x[0]+': '+x[1]).join(' · '));
+ add('Brake pad thickness (mm)',i.inspect_pad_mm);add('Brake disc thickness (mm)',i.inspect_disc_mm);
+ add('Battery resting voltage (V)',i.inspect_batt_rest);add('Battery charging voltage (V)',i.inspect_batt_charge);
+ add('Brake test result',i.inspect_brake_result);add('Emissions test result',i.inspect_emissions_result);
+ add('Measured results / applicable manufacturer limits',i.inspect_limits);add('Inspection equipment register',i.inspect_equipment_log);
  if(has('dep'))add('Depreciation',i.dep!==undefined&&String(i.dep).trim()!==''?i.dep+'%':'');
  if(has('cond'))add('Condition grade',i.cond);if(has('dem'))add('Market demand',i.dem);if(has('acc'))add('Accessories value',money(i.acc));
  if(has('acd'))add(v.purpose==='PRE_LOSS'?'Previous damage / repair deduction':'Accident / repair deduction',i.acd!==undefined&&String(i.acd).trim()!==''?i.acd+'%':'');
