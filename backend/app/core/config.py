@@ -251,7 +251,13 @@ class Settings(BaseSettings):
         # --------------------------------------------------------
         # M-Pesa Callback Secret
         # --------------------------------------------------------
+        # Daraja calls back using the URL embedded in each STK request.
+        # The token must therefore survive process restarts and deploys.
         if not self.MPESA_CALLBACK_SECRET:
+            if self.is_production:
+                raise ValueError(
+                    "MPESA_CALLBACK_SECRET must be configured in production."
+                )
             self.MPESA_CALLBACK_SECRET = secrets.token_urlsafe(32)
 
         return self
