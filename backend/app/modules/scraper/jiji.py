@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 from app.modules.scraper.base_scraper import BaseScraper
+from app.modules.scraper.card_parser import parse_vehicle_card
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +200,8 @@ class JijiScraper(BaseScraper):
                     parsed_count = 0
                     for url in urls[:limit_per_page]:
 
-                        listing = await self._parse_listing(url)
+                        # Prefer data already present in the public result card; only fetch detail pages as fallback.
+                        listing = parse_vehicle_card(soup, url, self.source_name) or await self._parse_listing(url)
 
                         if listing and listing.get("listing_id"):
                             listing_id = listing["listing_id"]
