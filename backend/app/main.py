@@ -5,8 +5,9 @@
 import asyncio
 import logging
 import os
+import httpx
 from contextlib import asynccontextmanager
-from datetime import datetime, UTC
+from datetime import datetime, UTC, date
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse, FileResponse
@@ -30,6 +31,7 @@ from app.modules.market.router import router as market_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.admin.router import router as admin_router
 from app.modules.crsp_import.router import router as crsp_admin_router
+from app.modules.crsp_import.router import stage_content as stage_kra_crsp_content, KRA_SOURCE_URL
 from app.modules.running_cost.router import router as running_cost_router
 from app.modules.ownership.router import router as ownership_router
 
@@ -175,6 +177,30 @@ async def _mpesa_reconciliation_loop():
         await asyncio.sleep(900)
 
 
+async def _kra_crsp_monitor_loop():
+    """Check KRA's official workbook daily; only stage checksum-new XLSX files."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=90, follow_redirects=True, headers={"User-Agent": "Auto-D-Kenya-CRSP-Monitor/1.0"}) as client:
+                response = await client.get(KRA_SOURCE_URL)
+                response.raise_for_status()
+            content = response.content
+            if not content.startswith(b"PK"):
+                raise ValueError("KRA source response is not an XLSX workbook")
+            outcome = await stage_kra_crsp_content(
+                content, "New-CRSP-July-2025.xlsx", KRA_SOURCE_URL,
+                date(2025, 5, 30), date(2025, 7, 1),
+                {"id": "system:kra-crsp-monitor"},
+            )
+            logger.info("KRA CRSP daily source check completed: %s", outcome)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("KRA CRSP daily source check failed; live CRSP remains unchanged")
+        await asyncio.sleep(86400)
+
+
 # ─── LIFESPAN MANAGER ────────────────────────────────────────────
 
 @asynccontextmanager
@@ -208,14 +234,20 @@ async def lifespan(app: FastAPI):
     # Recover existing payments in the background. This only queries already
     # persisted CheckoutRequestIDs; it never creates or repeats an STK Push.
     recovery_task = asyncio.create_task(_mpesa_reconciliation_loop())
+    crsp_monitor_task = asyncio.create_task(_kra_crsp_monitor_loop())
     logger.info("Existing M-Pesa recovery worker started")
 
     yield
 
     # Shutdown
     recovery_task.cancel()
+    crsp_monitor_task.cancel()
     try:
         await recovery_task
+    except asyncio.CancelledError:
+        pass
+    try:
+        await crsp_monitor_task
     except asyncio.CancelledError:
         pass
     logger.info(f"{settings.PROJECT_NAME} shutting down...")
