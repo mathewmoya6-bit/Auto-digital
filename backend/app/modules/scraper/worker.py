@@ -137,6 +137,20 @@ class ScraperWorker:
         logger.error(f"Failed to create run record for {source}")
         return None
 
+    def _write_job_log(self, run_id: Optional[int], level: str, message: str) -> None:
+        """Persist concise diagnostics for each scraper run."""
+        if not run_id:
+            return
+        try:
+            self.supabase.table("scraper_job_logs").insert({
+                "job_id": run_id,
+                "level": level[:20],
+                "message": str(message)[:4000],
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }).execute()
+        except Exception as exc:
+            logger.warning("Unable to persist scraper job log for %s: %s", run_id, exc)
+
     def _update_run_status(
         self,
         run_id: int,
@@ -145,7 +159,8 @@ class ScraperWorker:
         listings_saved: Optional[int] = None,
         listings_failed: Optional[int] = None,
         deactivated: Optional[int] = None,
-        error: Optional[str] = None
+        error: Optional[str] = None,
+        pages_scraped: Optional[int] = None,
     ):
         """Update run status in scraper_jobs."""
         if not run_id:
@@ -166,6 +181,9 @@ class ScraperWorker:
 
         if listings_failed is not None:
             payload["listings_failed"] = listings_failed
+
+        if pages_scraped is not None:
+            payload["pages_scraped"] = pages_scraped
 
         if deactivated is not None:
             payload["deactivated"] = deactivated
@@ -770,7 +788,7 @@ class ScraperWorker:
         if not source_id:
             raise ValueError(f"Unknown source ID for: {source}")
 
-        scraper = scraper_class()  # Fresh instance each run
+        scraper = None  # A fresh client is created for every retry attempt.
 
         # Acquire lock
         self._running_sources.add(source)
@@ -781,6 +799,7 @@ class ScraperWorker:
             "listings_found": 0,
             "listings_saved": 0,
             "listings_failed": 0,
+            "pages_scraped": 0,
             "deactivated": 0,
             "status": "pending",
             "error": None,
@@ -809,6 +828,14 @@ class ScraperWorker:
 
             for attempt in range(max_retries + 1):
                 try:
+                    # Scrapers close their HTTP client when scrape() exits. Never reuse it on retry.
+                    if scraper is not None:
+                        try:
+                            await scraper.close()
+                        except Exception:
+                            pass
+                    scraper = scraper_class()
+                    self._write_job_log(run_id, "info", f"Attempt {attempt + 1}/{max_retries + 1} started for {source}")
                     logger.info(f"[{source}] Starting scrape (run {run_id}, attempt {attempt + 1})")
 
                     # Dynamic timeout based on pages
@@ -824,6 +851,8 @@ class ScraperWorker:
                         timeout=timeout
                     )
                     scrape_duration = (datetime.now(timezone.utc) - scrape_start).total_seconds()
+                    if isinstance(result, dict):
+                        stats["pages_scraped"] = max(stats.get("pages_scraped", 0), int(result.get("pages_scraped") or 0))
 
                     # Validate scraper output
                     if not isinstance(result, dict):
@@ -908,10 +937,21 @@ class ScraperWorker:
                         raise TimeoutError(stats["error"])
 
                 except Exception as e:
-                    logger.warning(f"[{source}] Attempt {attempt + 1} failed: {e}")
+                    request_diag = getattr(scraper, "request_diagnostics", []) if scraper is not None else []
+                    diagnostic_tail = request_diag[-8:]
+                    detail = f"{type(e).__name__}: {e}"
+                    if diagnostic_tail:
+                        detail += " | HTTP diagnostics: " + " ; ".join(
+                            f"{item.get('status', 'ERR')} {item.get('url', '')} "
+                            f"type={item.get('content_type', '')} bytes={item.get('bytes', 0)} "
+                            f"error={item.get('error', '')}"
+                            for item in diagnostic_tail
+                        )
+                    self._write_job_log(run_id, "error", f"Attempt {attempt + 1} failed: {detail}")
+                    logger.warning(f"[{source}] Attempt {attempt + 1} failed: {detail}")
                     if attempt >= max_retries:
                         stats["status"] = "failed"
-                        stats["error"] = str(e)
+                        stats["error"] = detail
                         raise
                     # Exponential backoff
                     await asyncio.sleep(2 ** attempt)
@@ -934,7 +974,15 @@ class ScraperWorker:
                     listings_saved=stats["listings_saved"],
                     listings_failed=stats.get("listings_failed", 0),
                     deactivated=stats.get("deactivated", 0),
-                    error=stats.get("error")
+                    error=stats.get("error"),
+                    pages_scraped=stats.get("pages_scraped", 0),
+                )
+                self._write_job_log(
+                    run_id,
+                    "info" if stats["status"] == "completed" else "error",
+                    f"Finished {source}: status={stats['status']}, pages={stats.get('pages_scraped', 0)}, "
+                    f"found={stats['listings_found']}, saved={stats['listings_saved']}, "
+                    f"failed={stats.get('listings_failed', 0)}, error={stats.get('error') or 'none'}",
                 )
 
                 logger.info(
@@ -945,7 +993,8 @@ class ScraperWorker:
 
             # Always release the HTTP client, including failed and timed-out runs.
             try:
-                await scraper.close()
+                if scraper is not None:
+                    await scraper.close()
             except Exception as close_error:
                 logger.debug("[%s] HTTP client close failed: %s", source, close_error)
 
@@ -959,6 +1008,7 @@ class ScraperWorker:
             "listings_found": stats["listings_found"],
             "listings_saved": stats["listings_saved"],
             "listings_failed": stats.get("listings_failed", 0),
+            "pages_scraped": stats.get("pages_scraped", 0),
             "deactivated": stats.get("deactivated", 0),
             "duration_seconds": stats.get("duration_seconds", 0),
             "error": stats.get("error"),
