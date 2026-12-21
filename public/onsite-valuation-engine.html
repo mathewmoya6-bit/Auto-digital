@@ -501,12 +501,16 @@ async function boot(){
  S.prof=data;if(!S.prof.signature){try{S.prof.signature=localStorage.getItem('sig_'+S.user.id)||''}catch(e){}}home();
 }
 const logout=async()=>{await sb.auth.signOut();S.val=null;authView()};
-const topbar=()=>`<div class="top noprint"><div class="brand">🚗 Auto-D <span>Onsite</span></div><div class="sm">${esc(S.prof.full_name)}${S.prof.licence_no?' · '+esc(S.prof.licence_no):''} <button class="lnk" onclick="logout()">Log out</button></div></div>${(!String(S.prof.licence_no||'').trim()||!S.prof.authorisation_expires||String(S.prof.authorisation_expires)<new Date().toISOString().slice(0,10))?'<div class="msg info noprint">RESTRICTED OPERATING MODE: No IRA-licensed motor assessor is currently recorded and verified. Use this system only for internal preliminary vehicle data capture and non-statutory observations. Do not issue or market reports as motor-assessor reports, insurance assessments, claims valuations, loss assessments or statutory inspection certificates. Regulated motor-assessment work and professional sign-off must be referred to an appropriately IRA-licensed motor assessor. An administrator must verify the licence and supporting credentials before enabling that work.</div>':''}<div class="msg info noprint">BUSINESS LICENSING GATE: The IRA motor-assessor business licence for Auto Digital Kenya Ltd has not yet been verified in Auto-D. Final professional approvals and certificate issuance remain locked until the company's current IRA licence is recorded and verified.</div> `;
+const topbar=()=>`<div class="top noprint"><div class="brand">🚗 Auto-D <span>Onsite</span></div><div class="sm">${esc(S.prof.full_name)}${S.prof.licence_no?' · '+esc(S.prof.licence_no):''} <button class="lnk" onclick="logout()">Log out</button></div></div>${(!String(S.prof.licence_no||'').trim()||!S.prof.authorisation_expires||String(S.prof.authorisation_expires)<new Date().toISOString().slice(0,10))?'<div class="msg info noprint">RESTRICTED OPERATING MODE: No IRA-licensed motor assessor is currently recorded and verified. Use this system only for internal preliminary vehicle data capture and non-statutory observations. Do not issue or market reports as motor-assessor reports, insurance assessments, claims valuations, loss assessments or statutory inspection certificates. Regulated motor-assessment work and professional sign-off must be referred to an appropriately IRA-licensed motor assessor. An administrator must verify the licence and supporting credentials before enabling that work.</div>':''}${S.businessLicenceValid?'':'<div class="msg info noprint">BUSINESS LICENSING GATE: The IRA motor-assessor business licence for Auto Digital Kenya Ltd has not yet been verified in Auto-D. Final professional approvals and certificate issuance remain locked until the company licence is recorded and verified.</div>'} `;
 
 async function loadPrices(){const{data,error}=await sb.from('onsite_pricing').select('purpose,price,active');S.priceErr=error?error.message:'';if(error)S.warn.push('Fees could not be loaded: '+error.message);S.prices={};(data||[]).forEach(r=>S.prices[r.purpose]=r)}
 /* ---------- Home ---------- */
 async function home(){
  S.warn=[];await Promise.all([loadPrices(),loadForms(),loadClients()]);
+ const {data:businessLicence}=await sb.rpc('is_business_motor_assessor_licence_valid');
+ const {data:signerAllowed}=await sb.rpc('is_signer');
+ S.businessLicenceValid=businessLicence===true;
+ S.canReview=signerAllowed===true;
  S.val=null;
  const first=PK.find(k=>!S.prices[k]||S.prices[k].active)||PK[0];
  $('#app').innerHTML=topbar()+`<div class="wrap">${(S.warn||[]).map(w=>`<div class="msg">${esc(w)}</div>`).join('')}<div class="card"><h2>New valuation</h2><div class="grid"><label>Client<select id="nc">${clientOpts()}</select>${clientHint()}</label><label>Service type<select id="np" onchange="npDesc()">${popts(first)}</select></label><div style="align-self:end"><button class="pri" onclick="newVal()">Start inspection</button></div></div><p class="sm" id="npd"></p></div>
@@ -516,7 +520,7 @@ async function home(){
  if(error)return $('#lst').textContent=error.message;
  S.list=data.slice();
  loadReturned().then(()=>{const b=$('#retbox');if(b)b.innerHTML=retHTML()});
- if(S.prof.can_sign&&['senior_valuer','admin'].includes(String(S.prof.role||'').toLowerCase())){const{data:q}=await sb.from('onsite_valuations').select('*').eq('status','submitted').neq('officer_id',S.user.id).order('updated_at');if(q&&q.length)S.list=[...q,...data]}
+ if(S.canReview){const{data:q}=await sb.from('onsite_valuations').select('*').eq('status','submitted').neq('officer_id',S.user.id).order('updated_at');if(q&&q.length)S.list=[...q,...data]}
  $('#lst').innerHTML=S.list.length?S.list.map((d,n)=>`<div class="row" onclick="openRow(${n})"><span>${esc(d.vehicle.make||'')} ${esc(d.vehicle.model||'')} ${esc(d.vehicle.plate||d.vehicle.chassis||'')}<br><span class="sm">${esc(d.ref)} · ${esc(pn(d.purpose))} · ${new Date(d.updated_at).toLocaleDateString('en-KE')}</span></span><span><span class="tag ${d.status}">${d.status}</span><br><b>${d.final_value?KES(d.final_value):''}</b>${payTag(d)}</span></div>`).join(''):'No valuations yet. Start one above.';
 }
 function npDesc(){const e=$('#np'),d=$('#npd');if(e&&d&&P[e.value])d.textContent=P[e.value].d}
