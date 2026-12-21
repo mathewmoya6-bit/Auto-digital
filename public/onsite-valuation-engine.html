@@ -524,7 +524,7 @@ function npDesc(){const e=$('#np'),d=$('#npd');if(e&&d&&P[e.value])d.textContent
 async function openRow(n){return openRec(S.list[n])}
 async function openRet(n){return openRec(S.ret[n])}
 async function openRec(d){const lp=pc(d.purpose),inp=lp!==d.purpose?{...d.inputs,legacy_purpose:d.purpose}:d.inputs;
- S.val={id:d.id,ref:d.ref,purpose:lp,status:d.status,vehicle:d.vehicle,inputs:inp,answers:d.answers,notes:d.notes,result:d.result,officer_id:d.officer_id,approved:d.approved_value,cert:d.certificate_number,review_note:d.review_note,approved_at:d.approved_at,reviewer_id:d.reviewer_id,client_id:d.client_id,pay:{status:d.payment_status,receipt:d.mpesa_receipt,fee:d.fee,invoice:d.invoice_id}};
+ S.val={id:d.id,ref:d.ref,purpose:lp,status:d.status,vehicle:d.vehicle,inputs:inp,answers:d.answers,notes:d.notes,result:d.result,officer_id:d.officer_id,approved:d.approved_value,cert:d.certificate_number,verify_token:d.verification_token,review_note:d.review_note,approved_at:d.approved_at,reviewer_id:d.reviewer_id,client_id:d.client_id,pay:{status:d.payment_status,receipt:d.mpesa_receipt,fee:d.fee,invoice:d.invoice_id}};
  if(d.invoice_id){try{const{data:iv}=await sb.from('onsite_invoices').select('number').eq('id',d.invoice_id).maybeSingle();if(iv)S.val.pay.invoice_no=iv.number}catch(e){}}
  const ldo=async id=>{try{const{data:o}=await sb.from('valuation_officers').select('*').eq('id',id).maybeSingle();return o}catch(e){return null}};
  if(d.status==='final'&&d.reviewer_id){const rv=d.reviewer_id===S.user.id?S.prof:await ldo(d.reviewer_id);if(rv){S.val.reviewer_name=rv.full_name;S.val.reviewer_sig=okSig(rv.signature)}}
@@ -1039,7 +1039,7 @@ const repHead=(pr,c)=>`<div class="hd sm1"><div class="lg">${logoTag()}</div><h1
 /* ---- the certificate must always fit one sheet: tighten spacing in steps if a service has many lines ---- */
 function fitCert(body){const host=docMeas();for(const cls of ['','tight','tighter']){const s=document.createElement('section');s.className='sheet meas';s.innerHTML='<div class="sh-body rep '+cls+'"></div>';host.appendChild(s);const b=s.firstChild;b.innerHTML=body;const ok=b.scrollHeight<=b.clientHeight+1;s.remove();if(ok)return cls}return'tighter'}
 /* ---- one sheet: frame, serial, signatures, QR, footer ---- */
-function sheetHTML(v,o,n,tot){const i=v.inputs||{},draft=!v.cert,issued=dmy(v.approved_at||Date.now()),qrT=location.origin+location.pathname+'?verify='+encodeURIComponent(v.cert||'');
+function sheetHTML(v,o,n,tot){const i=v.inputs||{},draft=!v.cert,issued=dmy(v.approved_at||Date.now()),qrT=location.origin+location.pathname+'?verify='+encodeURIComponent(v.verify_token||v.cert||'');
  const nm=v.reviewer_name||'',on=i.officer_name||'',sg=(sig,name,sub)=>`<div class="sg-c"><div class="sg-img">${!draft&&sig?sigImgTag(sig):(!draft&&name?`<span class="sigtxt">${esc(name)}</span>`:'')}</div><div class="sg-l">${esc(sub)}${name?`<div style="font-size:7.5pt;color:#555">${esc(name)}</div>`:''}</div></div>`;
  return`<section class="sheet" style="--acc:${esc(BRAND.accent)}"><div class="sh-frame"></div><div class="sh-inner"></div><div class="sh-wm">${logoTag()}</div>${draft?'<div class="sh-draft">DRAFT PREVIEW</div>':''}
  <div class="sh-serial">${draft?'PREVIEW · '+esc(v.ref||''):'SERIAL: '+esc(v.cert)}</div><div class="sh-body rep ${o.cls||''}">${o.body}</div>
@@ -1408,7 +1408,7 @@ async function verifyView(c){
  $('#app').innerHTML=`<div class="auth wrap"><div class="brand">🚗 Auto-D <span>Verify</span></div><div class="card" id="vr"><p class="sm">Checking certificate…</p></div></div>`;
  let d=null,err='';try{const x=await sb.rpc('onsite_verify_certificate',{p_cert:c});d=x.data&&x.data[0];if(x.error)err=x.error.message}catch(e){err=String(e.message||e)}
  const ve=d&&d.vehicle||{};
- $('#vr').innerHTML=d?`<h2>Certificate is genuine</h2><div class="msg good">${esc(d.certificate_number)} was issued by Auto-D.</div><div class="row"><span>Vehicle</span><b>${esc([ve.make,ve.model,ve.plate].filter(Boolean).join(' '))}</b></div><div class="row"><span>Service</span><b>${esc(pn(d.purpose))}</b></div>${P[pc(d.purpose)].noval?'':`<div class="row"><span>Value</span><b>${KES(d.approved_value||d.final_value)}</b></div>`}<div class="row"><span>Issued</span><b>${esc(kfd(d.approved_at))}</b></div><p class="sm">Compare these details with the printed certificate.</p>`
+ $('#vr').innerHTML=d?`<h2>Certificate is genuine</h2><div class="msg good">${esc(d.certificate_number)} was issued by Auto-D.</div><div class="row"><span>Vehicle</span><b>${esc([ve.make,ve.model].filter(Boolean).join(' '))}</b></div><div class="row"><span>Service</span><b>${esc(pn(d.purpose))}</b></div><div class="row"><span>Issued</span><b>${esc(kfd(d.approved_at))}</b></div><p class="sm">Compare these details with the printed certificate.</p>`
  :`<h2>Not verified</h2><div class="msg">${err?'The check could not be completed: '+esc(err):'No issued certificate matches '+esc(c)+'. Treat the document with caution.'}</div>`}
 
 boot();
