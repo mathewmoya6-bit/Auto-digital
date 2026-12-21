@@ -327,16 +327,26 @@ class MpesaService:
                 queried_status = stk_status.get("status")
 
                 if queried_status == self.STATUS_COMPLETED and result_code == "0":
-                    await self.handle_callback(
-                        checkout_request_id=checkout_request_id,
-                        result_code=result_code,
-                        result_desc=stk_status.get("result_desc", "Safaricom confirmed payment"),
-                        receipt=stk_status.get("receipt"),
-                        amount=stk_status.get("amount"),
-                        phone=stk_status.get("phone"),
-                        transaction_date=stk_status.get("transaction_date"),
-                        callback_payload={"source": "safaricom_stk_query", "response": stk_status},
-                    )
+                    # Daraja STK Query confirms ResultCode, but normally does
+                    # not return receipt, amount, phone or transaction date.
+                    # Never fabricate callback metadata or unlock from that
+                    # response alone; wait for the signed callback.
+                    if stk_status.get("receipt") and stk_status.get("amount") is not None:
+                        await self.handle_callback(
+                            checkout_request_id=checkout_request_id,
+                            result_code=result_code,
+                            result_desc=stk_status.get("result_desc", "Safaricom confirmed payment"),
+                            receipt=stk_status.get("receipt"),
+                            amount=stk_status.get("amount"),
+                            phone=stk_status.get("phone") or payment.get("phone"),
+                            transaction_date=stk_status.get("transaction_date"),
+                            callback_payload={"source": "safaricom_stk_query", "response": stk_status},
+                        )
+                    else:
+                        logger.info(
+                            "STK query returned success without transaction metadata; awaiting signed callback | checkout=%s",
+                            mask_sensitive(checkout_request_id),
+                        )
                 elif queried_status in ("failed", "cancelled"):
                     await self.repository.update_payment_from_callback(
                         checkout_request_id=checkout_request_id,
@@ -887,7 +897,7 @@ class MpesaService:
         # paid transaction outside the five-row recovery window.
         confirmed = (
             self.supabase.table("payments")
-            .select("id,checkout_request_id,status,result_code,result_desc,amount,unlock_status,mpesa_receipt,mpesa_receipt_number,created_at")
+            .select("id,checkout_request_id,status,result_code,result_desc,amount,paid_amount,paid_phone,phone,transaction_date,callback_payload,unlock_status,mpesa_receipt,mpesa_receipt_number,created_at")
             .eq("user_id", user_id)
             .eq("service_id", service["id"])
             .eq("status", self.STATUS_COMPLETED)
@@ -901,16 +911,41 @@ class MpesaService:
             checkout_id = payment.get("checkout_request_id")
             if not checkout_id:
                 continue
+
+            # Recover only from a stored Safaricom callback containing a
+            # real receipt and amount. STK Query ResultCode alone, or a
+            # legacy MANUAL placeholder, is not transaction proof.
+            payload = payment.get("callback_payload") or {}
+            callback = ((payload.get("Body") or {}).get("stkCallback") or {}) if isinstance(payload, dict) else {}
+            items = ((callback.get("CallbackMetadata") or {}).get("Item") or []) if isinstance(callback, dict) else []
+            metadata = {
+                item.get("Name"): item.get("Value")
+                for item in items
+                if isinstance(item, dict) and item.get("Name")
+            }
+            receipt = payment.get("mpesa_receipt") or payment.get("mpesa_receipt_number") or metadata.get("MpesaReceiptNumber")
+            paid_amount = payment.get("paid_amount")
+            if paid_amount is None:
+                paid_amount = metadata.get("Amount")
+            if not receipt or str(receipt).startswith("MANUAL-") or paid_amount is None:
+                continue
+
+            callback_phone = payment.get("paid_phone") or metadata.get("PhoneNumber") or payment.get("phone")
+            callback_date = payment.get("transaction_date") or metadata.get("TransactionDate")
             try:
                 await self.handle_callback(
                     checkout_request_id=checkout_id,
                     result_code="0",
                     result_desc=payment.get(
                         "result_desc",
-                        "Previously confirmed M-Pesa payment reconciled",
+                        "Previously confirmed M-Pesa callback reconciled",
                     ),
+                    receipt=receipt,
+                    amount=paid_amount,
+                    phone=str(callback_phone) if callback_phone else None,
+                    transaction_date=str(callback_date) if callback_date else None,
                     callback_payload={
-                        "source": "stored_successful_payment_reconciliation",
+                        "source": "stored_safaricom_callback_reconciliation",
                         "payment_id": payment.get("id"),
                     },
                 )
