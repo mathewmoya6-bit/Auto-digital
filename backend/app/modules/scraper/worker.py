@@ -949,11 +949,17 @@ class ScraperWorker:
                         )
                     self._write_job_log(run_id, "error", f"Attempt {attempt + 1} failed: {detail}")
                     logger.warning(f"[{source}] Attempt {attempt + 1} failed: {detail}")
-                    if attempt >= max_retries:
+                    response = getattr(e, "response", None)
+                    http_status = getattr(response, "status_code", None)
+                    permanent_http_failure = http_status in (401, 403, 404, 410)
+                    if attempt >= max_retries or permanent_http_failure:
                         stats["status"] = "failed"
                         stats["error"] = detail
+                        if permanent_http_failure:
+                            detail += f" | non-retryable HTTP {http_status}"
+                            stats["error"] = detail
                         raise
-                    # Exponential backoff
+                    # Exponential backoff only for transient errors.
                     await asyncio.sleep(2 ** attempt)
 
         except Exception as e:
