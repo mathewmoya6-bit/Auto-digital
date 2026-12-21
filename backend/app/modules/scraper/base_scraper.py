@@ -164,15 +164,28 @@ class BaseScraper(ABC):
         """
         Fetch page and return BeautifulSoup.
         """
-        response = await self.fetch(
-            url=url,
-            params=params,
+        response = await self.fetch(url=url, params=params)
+        html = response.text or ""
+        lowered = html[:200000].lower()
+        challenge_markers = (
+            "verify you are human", "checking your browser", "just a moment...",
+            "attention required", "access denied", "captcha", "unusual traffic",
         )
+        marker = next((item for item in challenge_markers if item in lowered), None)
+        if marker:
+            message = f"Source access challenge detected ({marker}) at {response.url}; no bypass attempted"
+            if self.request_diagnostics:
+                self.request_diagnostics[-1]["error"] = message
+            logger.warning("[%s] %s", self.source_name, message)
+            raise RuntimeError(message)
 
-        return BeautifulSoup(
-            response.text,
-            "html.parser",
-        )
+        if not html.strip():
+            message = f"Empty HTML response from {response.url}"
+            if self.request_diagnostics:
+                self.request_diagnostics[-1]["error"] = message
+            raise RuntimeError(message)
+
+        return BeautifulSoup(html, "html.parser")
 
     async def close(self):
         """
