@@ -327,26 +327,22 @@ class MpesaService:
                 queried_status = stk_status.get("status")
 
                 if queried_status == self.STATUS_COMPLETED and result_code == "0":
-                    # Daraja STK Query confirms ResultCode, but normally does
-                    # not return receipt, amount, phone or transaction date.
-                    # Never fabricate callback metadata or unlock from that
-                    # response alone; wait for the signed callback.
-                    if stk_status.get("receipt") and stk_status.get("amount") is not None:
-                        await self.handle_callback(
-                            checkout_request_id=checkout_request_id,
-                            result_code=result_code,
-                            result_desc=stk_status.get("result_desc", "Safaricom confirmed payment"),
-                            receipt=stk_status.get("receipt"),
-                            amount=stk_status.get("amount"),
-                            phone=stk_status.get("phone") or payment.get("phone"),
-                            transaction_date=stk_status.get("transaction_date"),
-                            callback_payload={"source": "safaricom_stk_query", "response": stk_status},
-                        )
-                    else:
-                        logger.info(
-                            "STK query returned success without transaction metadata; awaiting signed callback | checkout=%s",
-                            mask_sensitive(checkout_request_id),
-                        )
+                    # Daraja STK Query is an authenticated provider response
+                    # bound to this server-created CheckoutRequestID. A
+                    # ResultCode of 0 confirms that request succeeded even
+                    # though Query omits callback receipt/amount/phone fields.
+                    # Use only the immutable server-side requested amount and
+                    # phone; never invent a receipt. A later callback fills it.
+                    await self.handle_callback(
+                        checkout_request_id=checkout_request_id,
+                        result_code=result_code,
+                        result_desc=stk_status.get("result_desc", "Safaricom confirmed payment"),
+                        receipt=stk_status.get("receipt"),
+                        amount=stk_status.get("amount") if stk_status.get("amount") is not None else payment.get("amount"),
+                        phone=stk_status.get("phone") or payment.get("phone"),
+                        transaction_date=stk_status.get("transaction_date"),
+                        callback_payload={"source": "safaricom_stk_query", "response": stk_status},
+                    )
                 elif queried_status in ("failed", "cancelled"):
                     await self.repository.update_payment_from_callback(
                         checkout_request_id=checkout_request_id,
@@ -627,21 +623,30 @@ class MpesaService:
         # server-created payment and its stored phone; require provider
         # receipt + amount and validate the amount below. Webhook callbacks
         # still require the callback phone metadata.
-        query_reconciliation = (
-            (callback_payload or {}).get("source") == "safaricom_stk_query"
-        )
-        if str(result_code) == "0" and not all([
-            receipt,
-            amount is not None,
-            phone or query_reconciliation,
-        ]):
+        reconciliation_source = (callback_payload or {}).get("source")
+        query_reconciliation = reconciliation_source in {
+            "safaricom_stk_query",
+            "stored_safaricom_query_reconciliation",
+        }
+        if query_reconciliation:
+            # Provider-authenticated query is tied to the stored checkout ID.
+            # Query omits transaction metadata; fall back only to the amount
+            # and phone persisted before the STK request was sent.
+            if amount is None:
+                amount = payment.get("amount")
+            if not phone:
+                phone = payment.get("phone")
+
+        if str(result_code) == "0" and (
+            amount is None or not phone or (not receipt and not query_reconciliation)
+        ):
             logger.error(
-                "Rejecting incomplete successful payment confirmation | checkout=%s",
+                "Rejecting successful payment without verifiable provider details | checkout=%s",
                 mask_sensitive(checkout_request_id),
             )
             return {
                 "status": "rejected",
-                "message": "Successful payment confirmation is missing receipt, amount or phone metadata.",
+                "message": "Successful payment confirmation is missing required verification data.",
             }
 
         # --------------------------------------------------------
@@ -927,7 +932,14 @@ class MpesaService:
             paid_amount = payment.get("paid_amount")
             if paid_amount is None:
                 paid_amount = metadata.get("Amount")
-            if not receipt or str(receipt).startswith("MANUAL-") or paid_amount is None:
+            query_confirmed = (
+                isinstance(payload, dict)
+                and payload.get("source") == "safaricom_stk_query"
+                and str(payment.get("result_code")) == "0"
+            )
+            if paid_amount is None and query_confirmed:
+                paid_amount = payment.get("amount")
+            if (not receipt and not query_confirmed) or (receipt and str(receipt).startswith("MANUAL-")) or paid_amount is None:
                 continue
 
             callback_phone = payment.get("paid_phone") or metadata.get("PhoneNumber") or payment.get("phone")
@@ -945,7 +957,11 @@ class MpesaService:
                     phone=str(callback_phone) if callback_phone else None,
                     transaction_date=str(callback_date) if callback_date else None,
                     callback_payload={
-                        "source": "stored_safaricom_callback_reconciliation",
+                        "source": (
+                            "stored_safaricom_callback_reconciliation"
+                            if receipt
+                            else "stored_safaricom_query_reconciliation"
+                        ),
                         "payment_id": payment.get("id"),
                     },
                 )
