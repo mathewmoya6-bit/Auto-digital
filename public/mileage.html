@@ -1127,10 +1127,10 @@ body.legacy-report-view .report-hero{break-inside:avoid;page-break-inside:avoid}
                 el.resultsPanel.querySelectorAll('.watermark-overlay').forEach(n => n.remove());
                 const overlay = document.createElement('div');
                 overlay.className = 'watermark-overlay';
-                for (let i = 0; i < 16; i++) {
+                for (let i = 0; i < 4; i++) {
                     const row = document.createElement('div');
                     row.className = 'wm-row';
-                    for (let j = 0; j < 6; j++) {
+                    for (let j = 0; j < 2; j++) {
                         const span = document.createElement('span');
                         span.className = 'wm-text';
                         span.textContent = label;
@@ -2324,6 +2324,18 @@ body.legacy-report-view .report-hero{break-inside:avoid;page-break-inside:avoid}
                     const allocationRow = unallocatedRate > 0
                         ? `<div class="cost-item"><span class="label">Unallocated historical balance · KES ${escapeHTML(formatCurrency(unallocatedRate))}/km</span><span class="value">KES ${escapeHTML(formatCurrency(unallocatedRate * annualKm))}/yr</span></div>`
                         : '';
+                    // Legacy records did not save yearly component snapshots. Provide a
+                    // transparent flat-cost planning baseline from the persisted annual
+                    // cost only; do not invent trip distance, route, component splits,
+                    // inflation, or depreciation assumptions.
+                    const hasFiveYearBaseline = Number.isFinite(annualCost) && annualCost > 0 && Number.isFinite(annualKm) && annualKm > 0;
+                    const fiveYearRows = hasFiveYearBaseline
+                        ? Array.from({length: 5}, (_, i) => {
+                            const year = i + 1;
+                            return `<tr><td>Year ${year}</td><td>${escapeHTML(formatNumber(annualKm))} km</td><td>KES ${escapeHTML(formatCurrency(annualCost))}</td><td>KES ${escapeHTML(formatCurrency(annualCost * year))}</td></tr>`;
+                          }).join('')
+                        : '<tr><td colspan="4">A five-year baseline cannot be calculated because the saved annual cost or annual usage is unavailable.</td></tr>';
+                    const fiveYearTotal = hasFiveYearBaseline ? annualCost * 5 : null;
                     summary.innerHTML = `
                         <div class="card-title">📄 Archived mileage report <span class="badge">Original saved figures</span></div>
                         <div class="cost-grid">
@@ -2332,9 +2344,21 @@ body.legacy-report-view .report-hero{break-inside:avoid;page-break-inside:avoid}
                             <div class="cost-item"><span class="label">Monthly running cost</span><span class="value">KES ${escapeHTML(formatCurrency(monthlyCost))}</span></div>
                             <div class="cost-item"><span class="label">Annual usage</span><span class="value">${escapeHTML(formatNumber(annualKm))} km</span></div>
                         </div>
+                        <h3 style="margin:18px 0 8px;color:var(--amber);font:600 12px 'Space Grotesk',sans-serif;">Journey assessment</h3>
+                        <div class="cost-grid">
+                            <div class="cost-item"><span class="label">Trip distance</span><span class="value">Not retained in original record</span></div>
+                            <div class="cost-item"><span class="label">Start / destination</span><span class="value">Not retained in original record</span></div>
+                            <div class="cost-item"><span class="label">Assessed trip total</span><span class="value">Not retained in original record</span></div>
+                        </div>
                         <h3 style="margin:18px 0 8px;color:var(--amber);font:600 12px 'Space Grotesk',sans-serif;">Saved running-cost components</h3>
                         <div class="cost-grid">${componentRows}${allocationRow}</div>
-                        <p class="report-section-note">The original database record did not retain the assessed trip distance, trip total, insurance allocation, detailed yearly projection, or full calculation snapshot. The unallocated balance is shown separately and is not labelled as insurance. No missing values have been estimated or fabricated.</p>
+                        <h3 style="margin:18px 0 8px;color:var(--amber);font:600 12px 'Space Grotesk',sans-serif;">5-year running-cost outlook</h3>
+                        <div class="cost-grid">
+                            <div class="cost-item total-item"><span class="label">5-year baseline total</span><span class="value">${fiveYearTotal === null ? 'Unavailable' : 'KES ' + escapeHTML(formatCurrency(fiveYearTotal))}</span></div>
+                            <div class="cost-item"><span class="label">5-year distance baseline</span><span class="value">${hasFiveYearBaseline ? escapeHTML(formatNumber(annualKm * 5)) + ' km' : 'Unavailable'}</span></div>
+                        </div>
+                        <div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>Year</th><th>Distance baseline</th><th>Annual cost</th><th>Cumulative cost</th></tr></thead><tbody>${fiveYearRows}</tbody></table></div>
+                        <p class="report-section-note">The five-year outlook is a flat-cost planning baseline using the saved annual cost and annual usage; it is not a newly assessed trip or a forecast with inflation, changing fuel prices, repairs, insurance, or depreciation. The original database record did not retain the trip route, trip distance, trip total, insurance allocation, or detailed yearly component projection. The unallocated balance is shown separately and is not labelled as insurance. No missing journey details or component values have been fabricated.</p>
                         <p class="report-section-note">Original calculation timestamp: ${escapeHTML(dateText)} · Vehicle record: ${escapeHTML(name)}.</p>`;
                     const hero = document.getElementById('professionalReportHeader');
                     if (hero && summary.parentElement !== el.resultsPanel) el.resultsPanel.insertBefore(summary, hero.nextSibling);
