@@ -100,6 +100,20 @@ class MpesaRepository:
             # mpesa_receipt_number; receipt_number is not a valid column.
             update["mpesa_receipt"] = receipt
             update["mpesa_receipt_number"] = receipt
+        elif (
+            (callback_payload or {}).get("source") == "safaricom_stk_query"
+        ):
+            # A verified STK Query does not return a receipt. Remove only a
+            # legacy MANUAL placeholder; never erase a genuine receipt already
+            # recorded from a Safaricom callback.
+            existing = await self.get_payment_by_checkout_id(checkout_request_id)
+            old_receipt = (
+                (existing or {}).get("mpesa_receipt")
+                or (existing or {}).get("mpesa_receipt_number")
+            )
+            if old_receipt and str(old_receipt).startswith("MANUAL-"):
+                update["mpesa_receipt"] = None
+                update["mpesa_receipt_number"] = None
 
         if amount is not None:
             update["paid_amount"] = amount
