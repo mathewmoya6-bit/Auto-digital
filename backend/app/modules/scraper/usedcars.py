@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 from app.modules.scraper.base_scraper import BaseScraper
+from app.modules.scraper.card_parser import parse_vehicle_card
 
 logger = logging.getLogger(__name__)
 
@@ -185,8 +186,12 @@ class UsedCarsScraper(BaseScraper):
                 pages_scraped += 1
                 for detail_url in links[:limit_per_page]:
                     try:
-                        detail_soup = await self.fetch_soup(detail_url)
-                        listing = self._parse_page(detail_url, detail_soup)
+                        # Public result cards expose the key vehicle fields. Parse these first;
+                        # detail pages are a fallback when card data is incomplete.
+                        listing = parse_vehicle_card(soup, detail_url, self.source_name)
+                        if not listing:
+                            detail_soup = await self.fetch_soup(detail_url)
+                            listing = self._parse_page(detail_url, detail_soup)
                         if listing and listing["listing_id"] not in seen:
                             seen.add(listing["listing_id"])
                             listings.append(listing)
