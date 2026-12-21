@@ -383,6 +383,7 @@ function calc(v){
    rcnPhysical=num(i.in_rcn_physical),rcnFunctional=num(i.in_rcn_functional),rcnEconomic=num(i.in_rcn_economic),
    structuredMarket=r.src==='weighted_comps'&&!compSet.legacy&&compSet.valid.every(c=>String(c.source||'').trim()&&String(c.date||'').trim()&&String(c.make||'').trim()&&String(c.model||'').trim()),
    marketBenchmark=structuredMarket?r.market:null;
+  r.market=marketBenchmark;
   if(['Agreed value','Replacement cost'].includes(basis))r.stops=r.stops.filter(x=>x!=='Enter structured market comparables or a supported alternative base value.');
   if(basis==='Market value'){
    if(!structuredMarket)r.stops.push('Market value basis requires structured, relevant comparables with source, observation date, make and model. CRSP, legacy price-only entries or a manually typed base cannot replace market evidence.');
@@ -392,8 +393,8 @@ function calc(v){
    if(!(agreed>0))r.stops.push('Enter the agreed insured value confirmed by the insurer and policyholder.');
    if(!String(i.in_agreed_reference||'').trim())r.stops.push('Enter the insurer schedule, written instruction or agreement reference for the agreed value.');
    if(!String(i.in_agreed_evidence||'').trim())r.stops.push('Describe or reference the documentary evidence supporting the agreed amount.');
-   if(r.market>0&&Math.abs(agreed-r.market)>1&&!String(i.in_agreed_rationale||'').trim())r.stops.push('Explain why the agreed amount differs from the independent market indication.');
-   if(!(r.market>0))r.warns.push('No independent market benchmark is available. The agreed amount is reported as a documented contractual figure, not an independent market-value conclusion.');
+   if(r.market!==null&&Math.abs(agreed-r.market)>1&&!String(i.in_agreed_rationale||'').trim())r.stops.push('Explain why the agreed amount differs from the independent market indication.');
+   if(r.market===null)r.warns.push('No independent market benchmark is available. The agreed amount is reported as a documented contractual figure, not an independent market-value conclusion.');
    r.final=agreed;
    r.basisMethod={basis:'Agreed value',method:'Documented insurer/policyholder agreement; market approach used only as a reasonableness cross-check',agreedAmount:agreed,marketBenchmark:r.market||null,variance: r.market>0?agreed-r.market:null,variancePct:r.market>0?(agreed-r.market)/r.market*100:null,agreementReference:i.in_agreed_reference||null,evidence:i.in_agreed_evidence||null,rationale:i.in_agreed_rationale||null};
   }else if(basis==='Replacement cost'){
