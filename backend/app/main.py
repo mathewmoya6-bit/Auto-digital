@@ -29,6 +29,7 @@ from app.modules.scraper.router import router as scraper_router
 from app.modules.market.router import router as market_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.admin.router import router as admin_router
+from app.modules.crsp_import.router import router as crsp_admin_router
 from app.modules.running_cost.router import router as running_cost_router
 from app.modules.ownership.router import router as ownership_router
 
@@ -391,6 +392,10 @@ app.include_router(
     admin_router,
     tags=["Admin"]
 )
+
+# KRA CRSP controlled import and admin review routes
+app.include_router(crsp_admin_router, prefix=settings.API_V1_PREFIX, tags=["Admin - CRSP"])
+app.include_router(crsp_admin_router, tags=["Admin - CRSP"])
 
 # Running Cost Routes
 app.include_router(
