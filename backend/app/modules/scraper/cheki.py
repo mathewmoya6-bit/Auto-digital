@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 from app.modules.scraper.base_scraper import BaseScraper
+from app.modules.scraper.card_parser import parse_vehicle_card
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +100,9 @@ class ChekiScraper(BaseScraper):
 
                     for url in urls[:limit_per_page]:
 
-                        listing = await self._parse_listing(url)
+                        # Current Cheki inventory cards contain title, price and core specs.
+                        # Use them first so detail-page bot/access restrictions do not erase public results.
+                        listing = parse_vehicle_card(soup, url, self.source_name) or await self._parse_listing(url)
 
                         if listing and listing.get("listing_id"):
                             listings.append(listing)
