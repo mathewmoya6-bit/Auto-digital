@@ -88,8 +88,10 @@ class MpesaRepository:
             update["completed_at"] = now
         elif str(result_code) == "1032":
             update["status"] = "cancelled"
+            update["unlock_status"] = "cancelled"
         else:
             update["status"] = "failed"
+            update["unlock_status"] = "failed"
 
         # --------------------------------------------------------
         # OPTIONAL FIELDS
