@@ -126,6 +126,14 @@ class BaseScraper(ABC):
             params=params,
         )
 
+        logger.info(
+            "[%s] HTTP %s %s content_type=%s bytes=%s",
+            self.source_name,
+            response.status_code,
+            str(response.url),
+            response.headers.get("content-type", "unknown"),
+            len(response.content or b""),
+        )
         response.raise_for_status()
 
         await asyncio.sleep(
