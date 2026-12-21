@@ -469,7 +469,7 @@ async function home(){
  if(error)return $('#lst').textContent=error.message;
  S.list=data.slice();
  loadReturned().then(()=>{const b=$('#retbox');if(b)b.innerHTML=retHTML()});
- if(S.prof.can_sign&&S.prof.role==='senior_valuer'){const{data:q}=await sb.from('onsite_valuations').select('*').eq('status','submitted').neq('officer_id',S.user.id).order('updated_at');if(q&&q.length)S.list=[...q,...data]}
+ if(S.prof.can_sign&&['senior_valuer','admin'].includes(String(S.prof.role||'').toLowerCase())){const{data:q}=await sb.from('onsite_valuations').select('*').eq('status','submitted').neq('officer_id',S.user.id).order('updated_at');if(q&&q.length)S.list=[...q,...data]}
  $('#lst').innerHTML=S.list.length?S.list.map((d,n)=>`<div class="row" onclick="openRow(${n})"><span>${esc(d.vehicle.make||'')} ${esc(d.vehicle.model||'')} ${esc(d.vehicle.plate||d.vehicle.chassis||'')}<br><span class="sm">${esc(d.ref)} · ${esc(pn(d.purpose))} · ${new Date(d.updated_at).toLocaleDateString('en-KE')}</span></span><span><span class="tag ${d.status}">${d.status}</span><br><b>${d.final_value?KES(d.final_value):''}</b>${payTag(d)}</span></div>`).join(''):'No valuations yet. Start one above.';
 }
 function npDesc(){const e=$('#np'),d=$('#npd');if(e&&d&&P[e.value])d.textContent=P[e.value].d}
@@ -749,7 +749,7 @@ async function save(fin,quiet){
  if(fin&&!confirm('Submit for senior review? You cannot edit it while it is under review.'))return;
  v.inputs.officer_name=v.inputs.officer_name||S.prof.full_name;v.inputs.form_version=v.inputs.form_version||PF_VER;v.inputs.calculation_engine=ENGINE;v.inputs.methodology_version=METHOD;v.inputs.officer_licence=v.inputs.officer_licence??(S.prof.licence_no||'');
  const usr=await liveUser();if(!usr)return;
- const body={client_id:v.client_id||null,purpose:v.purpose,vehicle:v.vehicle,inputs:v.inputs,answers:v.answers,notes:v.notes,result:{},final_value:Math.round(r.final),range_low:null,range_high:null,confidence:null};
+ const body={client_id:v.client_id||null,purpose:v.purpose,vehicle:v.vehicle,inputs:v.inputs,answers:v.answers,notes:v.notes,result:{},final_value:P[v.purpose].noval?null:Math.round(r.final),range_low:null,range_high:null,confidence:null};
  let data=null,error=null;
  if(!v.id){
   /* New record: plain INSERT (no ON CONFLICT path, so only the INSERT policy applies) */
@@ -1209,7 +1209,7 @@ async function decide(d){
  decide.b=1;
  try{if(d==='approve'&&!P[v.purpose].noval){const o=rvInputs(),patch={};RVF.forEach(f=>{const k=f[0];if(rvOn(k,v)&&String(o[k]??'').trim()!==String(v.inputs[k]??'').trim())patch[k]=String(o[k]??'').trim()});
    if(Object.keys(patch).length){const{error:ee}=await sb.rpc('onsite_review_edit',{p_id:v.id,p_patch:patch});if(ee)return alert('Your corrections could not be saved, so nothing was approved: '+ee.message)}}
-  const{error}=await sb.rpc('review_valuation',{p_id:v.id,p_decision:d,p_notes:notes,p_approved_value:d==='approve'?(P[v.purpose].noval?0:num($('#rv').value)):null});
+  const{error}=await sb.rpc('review_valuation',{p_id:v.id,p_decision:d,p_notes:notes,p_approved_value:d==='approve'?(P[v.purpose].noval?null:num($('#rv').value)):null});
   if(error)return alert(error.message);toast('Decision recorded');home()}
  finally{decide.b=0}
 }
