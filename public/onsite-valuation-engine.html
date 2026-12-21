@@ -504,6 +504,30 @@ const logout=async()=>{await sb.auth.signOut();S.val=null;authView()};
 const topbar=()=>`<div class="top noprint"><div class="brand">🚗 Auto-D <span>Onsite</span></div><div class="sm">${esc(S.prof.full_name)}${S.prof.licence_no?' · '+esc(S.prof.licence_no):''} <button class="lnk" onclick="logout()">Log out</button></div></div>${(!String(S.prof.licence_no||'').trim()||!S.prof.authorisation_expires||String(S.prof.authorisation_expires)<new Date().toISOString().slice(0,10))?'<div class="msg info noprint">RESTRICTED OPERATING MODE: No IRA-licensed motor assessor is currently recorded and verified. Use this system only for internal preliminary vehicle data capture and non-statutory observations. Do not issue or market reports as motor-assessor reports, insurance assessments, claims valuations, loss assessments or statutory inspection certificates. Regulated motor-assessment work and professional sign-off must be referred to an appropriately IRA-licensed motor assessor. An administrator must verify the licence and supporting credentials before enabling that work.</div>':''}${S.businessLicenceValid?'':'<div class="msg info noprint">BUSINESS LICENSING GATE: The IRA motor-assessor business licence for Auto Digital Kenya Ltd has not yet been verified in Auto-D. Final professional approvals and certificate issuance remain locked until the company licence is recorded and verified.</div>'} `;
 
 async function loadPrices(){const{data,error}=await sb.from('onsite_pricing').select('purpose,price,active');S.priceErr=error?error.message:'';if(error)S.warn.push('Fees could not be loaded: '+error.message);S.prices={};(data||[]).forEach(r=>S.prices[r.purpose]=r)}
+
+/* ---------- Administrator-managed service pricing ---------- */
+async function pricingAdminHTML(){
+ const {data:ok,error}=await sb.rpc('onsite_is_admin');
+ if(error||ok!==true)return '';
+ const rows=PK.map(k=>{const r=S.prices[k]||{};return `<div class="grid" style="align-items:end;border-bottom:1px solid var(--line);padding:10px 0">
+ <div><b>${esc(P[k].n)}</b><div class="sm">${esc(k)}</div></div>
+ <label>Fee (KES)<input id="fee_${k}" type="number" min="1" step="1" value="${r.price==null?'':esc(String(r.price))}" placeholder="Set fee"></label>
+ <label style="display:flex;align-items:center;gap:8px"><input id="active_${k}" type="checkbox" ${r.active&&r.price!=null?'checked':''}> Available</label>
+ <button class="pri" onclick="saveServiceFee('${k}')">Save</button></div>`}).join('');
+ return `<section class="card noprint"><h2>Administrator · Service pricing</h2><p class="sm">Set fees in Kenyan shillings. A service is offered only when it has a positive fee and is marked available. Changes are applied to new payment requests; existing payment amounts are not rewritten.</p><div id="pricingAdminRows">${rows}</div><p class="sm" id="pricingAdminMsg" role="status"></p></section>`;
+}
+async function saveServiceFee(code){
+ const input=document.getElementById('fee_'+code),toggle=document.getElementById('active_'+code),msg=document.getElementById('pricingAdminMsg');
+ const raw=String(input?.value||'').trim(),price=raw===''?null:Number(raw),active=!!toggle?.checked;
+ if(raw!==''&&(!Number.isSafeInteger(price)||price<=0)){alert('Enter a whole-number fee greater than zero, or leave it blank.');return}
+ if(active&&(price===null||price<=0)){alert('Enter a positive fee before making this service available.');return}
+ const {error}=await sb.from('onsite_pricing').update({price,active,updated_at:new Date().toISOString()}).eq('purpose',code);
+ if(error){if(msg)msg.textContent='Save failed: '+error.message;return}
+ await loadPrices();
+ if(msg)msg.textContent=P[code].n+' pricing saved. New requests will use KES '+(price===null?'—':price.toLocaleString('en-KE'))+'.';
+ await home();
+}
+
 /* ---------- Home ---------- */
 async function home(){
  S.warn=[];await Promise.all([loadPrices(),loadForms(),loadClients()]);
@@ -513,7 +537,8 @@ async function home(){
  S.canReview=signerAllowed===true;
  S.val=null;
  const first=PK.find(k=>!S.prices[k]||S.prices[k].active)||PK[0];
- $('#app').innerHTML=topbar()+`<div class="wrap">${(S.warn||[]).map(w=>`<div class="msg">${esc(w)}</div>`).join('')}<div class="card"><h2>New valuation</h2><div class="grid"><label>Client<select id="nc">${clientOpts()}</select>${clientHint()}</label><label>Service type<select id="np" onchange="npDesc()">${popts(first)}</select></label><div style="align-self:end"><button class="pri" onclick="newVal()">Start inspection</button></div></div><p class="sm" id="npd"></p></div>
+ const pricingAdmin=await pricingAdminHTML();
+ $('#app').innerHTML=topbar()+`<div class="wrap">${(S.warn||[]).map(w=>`<div class="msg">${esc(w)}</div>`).join('')}${pricingAdmin}<div class="card"><h2>New valuation</h2><div class="grid"><label>Client<select id="nc">${clientOpts()}</select>${clientHint()}</label><label>Service type<select id="np" onchange="npDesc()">${popts(first)}</select></label><div style="align-self:end"><button class="pri" onclick="newVal()">Start inspection</button></div></div><p class="sm" id="npd"></p></div>
  ${clientCardHTML()}${billCardHTML()}${sigCardHTML()}<div id="stashbox"></div><div id="retbox"></div><div class="card list"><h2>My valuations</h2><div id="lst" class="sm">Loading…</div></div></div><div id="bar" style="display:none"></div>`;
  npDesc();sigInit();loadInvoices();stashBanner();
  const{data,error}=await sb.from('onsite_valuations').select('*').eq('officer_id',S.user.id).order('updated_at',{ascending:false}).limit(50);
