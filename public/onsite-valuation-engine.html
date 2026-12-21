@@ -306,7 +306,7 @@ const BASIS={PRE_INSURANCE:'Insurable value before cover is issued or renewed, a
 const M={v:'vehicle',i:'inputs',a:'answers',n:'notes'};
 const S={user:null,prof:null,val:null,r:null,list:[]};
 const get=k=>{const[a,b]=k.split('.');return S.val[M[a]][b]??''};
-const popts=(cur,all)=>{const ks=PK.filter(k=>k===cur||all||!S.prices[k]||S.prices[k].active);const gs=[...new Set(ks.map(k=>P[k].g))];
+const popts=(cur,all)=>{const ks=PK.filter(k=>k===cur||(S.prices[k]&&S.prices[k].active&&S.prices[k].price!=null));const gs=[...new Set(ks.map(k=>P[k].g))];
  return gs.map(g=>`<optgroup label="${esc(g)}">${ks.filter(k=>P[k].g===g).map(k=>`<option value="${k}"${k===cur?' selected':''}>${esc(P[k].n)}${S.prices[k]?' · '+KES(S.prices[k].price):''}</option>`).join('')}</optgroup>`).join('')};
 
 /* ---------- Valuation engine v3.0: transparent evidence reconciliation ---------- */
@@ -1116,7 +1116,7 @@ async function addClient(){const cat=$('#cn_cat').value,corp=cat==='corporate',n
  const row={name,client_category:cat,client_type:type,phone:$('#cn_phone').value.trim()||null,email:$('#cn_email').value.trim()||null,kra_pin:$('#cn_pin').value.trim()||null,contact_person:corp?($('#cn_contact').value.trim()||null):null};
  if(type==='credit'){row.credit_limit=num($('#cn_lim').value);row.terms_days=parseInt($('#cn_terms').value)||30}
  const{error}=await sb.from('onsite_clients').insert(row);if(error)return alert(error.message);toast('Client saved');await loadClients();home()}
-async function newVal(){const pu=$('#np').value,cid=$('#nc').value;if(S.priceErr)return alert('Fees could not be loaded ('+S.priceErr+'). Reload the page or ask an admin to check access to onsite_pricing.');if(!cid)return alert('Select the client first, or add one below.');
+async function newVal(){const pu=$('#np').value,cid=$('#nc').value;if(S.priceErr)return alert('Fees could not be loaded ('+S.priceErr+'). Reload the page or ask an admin to check access to onsite_pricing.');if(!S.prices[pu]||!S.prices[pu].active||S.prices[pu].price==null)return alert('This service is not available yet because its fee has not been configured. Contact billing administration.');if(!cid)return alert('Select the client first, or add one below.');
  const c=(S.clients||[]).find(x=>x.id===cid);
  if(c.client_type==='credit'){const{data,error}=await sb.rpc('onsite_credit_ok',{p_client:cid});if(error)return alert(error.message);if(data)return alert('This credit client cannot be instructed: '+data)}
  S.val={purpose:pu,client_id:cid,pay:{status:'unpaid'},vehicle:{},inputs:{date:today(),client:c.name,hc:P[pu].hc,fee:(S.prices[pu]||{}).price??null,form_version:PF_VER},answers:{},notes:{}};
