@@ -3266,23 +3266,56 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                 }
 
                 async loadSavedReport(reportId) {
-                    if (!this.state.isAuthenticated) {
+                    // Re-read the Supabase session here rather than relying on
+                    // the initial page auth flag; archived links can be opened
+                    // after the auth client has restored its persisted session.
+                    const { data: sessionData, error: sessionError } = await this.supabase.auth.getSession();
+                    if (sessionError) throw sessionError;
+                    const session = sessionData?.session;
+                    if (!session?.user?.id) {
+                        this.state.isAuthenticated = false;
                         this.ui.showAccessGate('signin', CONFIG.GATE_REDIRECT_SECONDS);
+                        this.ui.setStatus('error', 'Sign in to open this saved valuation report.');
                         return;
                     }
+                    this.state.isAuthenticated = true;
+                    this.state.currentUser = session.user;
+                    localStorage.setItem('access_token', session.access_token);
 
-                    const response = await this.api.get(`${CONFIG.ENDPOINTS.REPORTS}/${encodeURIComponent(reportId)}`);
-                    const payload = await response.json().catch(() => ({}));
-                    if (!response.ok) {
-                        const detail = payload.detail;
-                        throw new Error(typeof detail === 'string' ? detail : 'Unable to retrieve this saved report.');
+                    // Prefer the authenticated API. If it is unavailable or
+                    // returns a non-success response, use the same user's
+                    // Supabase RLS-protected report row as a safe fallback.
+                    let report = null;
+                    let apiFailure = null;
+                    try {
+                        const response = await this.api.get(`${CONFIG.ENDPOINTS.REPORTS}/${encodeURIComponent(reportId)}`);
+                        const payload = await response.json().catch(() => ({}));
+                        if (!response.ok) {
+                            const detail = payload.detail;
+                            throw new Error(typeof detail === 'string' ? detail : `Report API returned HTTP ${response.status}`);
+                        }
+                        report = payload.report || payload.item || payload.data?.report || payload.data || payload;
+                    } catch (error) {
+                        apiFailure = error;
                     }
 
-                    // The report endpoint may return the row directly or wrap
-                    // it in { report: ... }. Normalize both shapes, and parse
-                    // legacy JSON-string content without losing the archived data.
-                    const report = payload.report || payload.item || payload;
-                    let content = report.content ?? payload.content ?? report.data?.content ?? null;
+                    if (!report?.content) {
+                        const { data: ownReport, error: ownReportError } = await this.supabase
+                            .from('reports')
+                            .select('id,report_type,title,content,status,created_at,updated_at')
+                            .eq('id', reportId)
+                            .eq('user_id', session.user.id)
+                            .maybeSingle();
+                        if (ownReportError) {
+                            throw new Error(`Could not retrieve saved report (API: ${apiFailure?.message || 'no report returned'}; secure database lookup: ${ownReportError.message}).`);
+                        }
+                        if (!ownReport) {
+                            throw new Error('Saved valuation report was not found for the signed-in account.');
+                        }
+                        report = ownReport;
+                    }
+
+                    let content = report.content ?? report.data?.content ?? null;
                     if (typeof content === 'string') {
                         try { content = JSON.parse(content); }
                         catch (_) { throw new Error('The saved valuation report contains unreadable report data.'); }
@@ -3291,12 +3324,10 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                         throw new Error('The saved valuation report has no stored report content.');
                     }
 
-                    // Current reports store the valuation under content.data;
-                    // tolerate older flat and wrapped response formats too.
                     const reportData = content.data || content.result?.data || content.result || content;
-                    const reportType = String(report.report_type || payload.report_type || content.report_type || 'valuation').toLowerCase();
+                    const reportType = String(report.report_type || content.report_type || 'valuation').toLowerCase();
                     const valuation = reportData?.valuation || reportData?.final_market_value || reportData?.final_value;
-                    if (reportType !== 'valuation' || !valuation) {
+                    if (!['valuation', 'vehicle_valuation'].includes(reportType) || !valuation) {
                         throw new Error('This saved record is not a completed Instant Vehicle Valuation report.');
                     }
 
@@ -3314,9 +3345,8 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                         crsp_id: crsp.crsp_id || null
                     };
 
-                    // Archived reports are strictly read-only: do not check or
-                    // consume a new payment entitlement and never expose the
-                    // editable calculator behind the saved report.
+                    // Archived reports are strictly read-only and never consume
+                    // a new entitlement or expose the editable calculator.
                     document.body.classList.add('report-view-mode');
                     this.state.hasAccess = false;
                     this.state.credits = 0;
@@ -3336,13 +3366,13 @@ body.report-rendered #resultBox .report-photos-grid img{border:1px solid #cbd5e1
                         }
                     );
 
-                    const updated = report.created_at || payload.created_at || report.updated_at;
+                    const updated = report.created_at || report.updated_at;
                     if (this.ui.elements.lastUpdated) {
                         this.ui.elements.lastUpdated.textContent = updated
                             ? new Date(updated).toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' })
                             : new Date().toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
                     }
-                    this.ui.setStatus('success', `Saved report ${reportData.report?.report_number || report.title || ''} — read-only view`);
+                    this.ui.setStatus('success', `Saved report ${reportData.report?.report_number || report.title || reportId} — read-only view`);
                 }
 
                 // ─── ACCESS GATE ORCHESTRATION ─────────────────────────
