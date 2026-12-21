@@ -307,7 +307,10 @@ class JijiScraper(BaseScraper):
         base_url: str,
         page: int
     ) -> Optional[BeautifulSoup]:
-        """Try different pagination formats with retry."""
+        """Fetch the canonical first page, then try supported pagination formats."""
+        if page <= 1:
+            return await self.fetch_soup_with_retry(base_url)
+
         for template in self.pagination_templates:
             # Handle different template types
             if template.startswith("?"):
@@ -361,14 +364,16 @@ class JijiScraper(BaseScraper):
 
     def _is_valid_listing_url(self, url: str) -> bool:
         """Check if URL is a valid listing URL using regex patterns."""
+        # Match the path only; tracking query strings must not invalidate an advert URL.
+        path = urlparse(url).path
         # Check excludes first
         for pattern in self.EXCLUDE_PATTERNS:
-            if re.search(pattern, url, re.IGNORECASE):
+            if re.search(pattern, path, re.IGNORECASE):
                 return False
-            
+
         # Check includes
         for pattern in self.LISTING_PATTERNS:
-            if re.search(pattern, url, re.IGNORECASE):
+            if re.search(pattern, path, re.IGNORECASE):
                 return True
                 
         return False
