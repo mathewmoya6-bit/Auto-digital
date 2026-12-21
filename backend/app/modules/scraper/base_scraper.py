@@ -64,6 +64,7 @@ class BaseScraper(ABC):
             timeout=httpx.Timeout(self.REQUEST_TIMEOUT),
             follow_redirects=True,
         )
+        self.request_diagnostics = []
 
     # ==========================================================
     # ENTRY POINT
@@ -121,18 +122,31 @@ class BaseScraper(ABC):
         """
         Perform HTTP GET request.
         """
-        response = await self.client.get(
-            url,
-            params=params,
-        )
+        try:
+            response = await self.client.get(url, params=params)
+        except Exception as exc:
+            diagnostic = {
+                "status": "ERR", "url": str(url), "content_type": "", "bytes": 0,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            self.request_diagnostics.append(diagnostic)
+            self.request_diagnostics = self.request_diagnostics[-50:]
+            logger.exception("[%s] HTTP request failed url=%s", self.source_name, url)
+            raise
 
+        diagnostic = {
+            "status": response.status_code,
+            "url": str(response.url),
+            "content_type": response.headers.get("content-type", "unknown"),
+            "bytes": len(response.content or b""),
+            "error": "",
+        }
+        self.request_diagnostics.append(diagnostic)
+        self.request_diagnostics = self.request_diagnostics[-50:]
         logger.info(
             "[%s] HTTP %s %s content_type=%s bytes=%s",
-            self.source_name,
-            response.status_code,
-            str(response.url),
-            response.headers.get("content-type", "unknown"),
-            len(response.content or b""),
+            self.source_name, response.status_code, str(response.url),
+            response.headers.get("content-type", "unknown"), len(response.content or b""),
         )
         response.raise_for_status()
 
