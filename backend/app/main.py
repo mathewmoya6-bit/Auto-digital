@@ -2,6 +2,7 @@
 # Auto-D Kenya - Application Entry Point
 # ================================================================
 
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -61,6 +62,119 @@ PUBLIC_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "public")
 MANIFEST_PATH = os.path.join(PUBLIC_DIR, "manifest.json")
 ASSETS_DIR = os.path.join(PUBLIC_DIR, "assets")
 
+# ─── EXISTING PAYMENT RECOVERY ────────────────────────────────────
+
+async def _mpesa_reconciliation_loop():
+    """
+    Recover already-created STK transactions without initiating new payments.
+    Uses the server-side Supabase service client and Safaricom STK Query.
+    """
+    await asyncio.sleep(15)
+    while True:
+        try:
+            from app.modules.mpesa.service import MpesaService
+
+            mpesa = MpesaService()
+            if not mpesa.stk_push:
+                logger.warning("M-Pesa recovery skipped: STK query is not configured")
+            else:
+                result = (
+                    mpesa.supabase.table("payments")
+                    .select(
+                        "id,user_id,service_id,checkout_request_id,status,"
+                        "result_code,unlock_status,mpesa_receipt,mpesa_receipt_number"
+                    )
+                    .in_("status", ["pending", "completed"])
+                    .order("created_at", desc=False)
+                    .limit(150)
+                    .execute()
+                )
+                rows = result.data or []
+                queried = 0
+
+                for payment in rows:
+                    checkout_id = payment.get("checkout_request_id")
+                    user_id = payment.get("user_id")
+                    if not checkout_id or not user_id:
+                        continue
+
+                    receipt = (
+                        payment.get("mpesa_receipt")
+                        or payment.get("mpesa_receipt_number")
+                    )
+                    # Historical MANUAL placeholders are not Safaricom
+                    # evidence. Leave these for an authorised manual audit.
+                    if receipt and str(receipt).startswith("MANUAL-"):
+                        continue
+
+                    needs_recovery = payment.get("status") == "pending"
+                    if payment.get("status") == "completed":
+                        needs_recovery = (
+                            str(payment.get("result_code")) != "0"
+                            or not receipt
+                            or payment.get("unlock_status") != "completed"
+                        )
+                    if not needs_recovery:
+                        continue
+
+                    try:
+                        await mpesa.get_payment_status(checkout_id, user_id)
+                        queried += 1
+                    except Exception:
+                        logger.exception(
+                            "Existing M-Pesa payment query failed for payment %s",
+                            payment.get("id"),
+                        )
+                    # Keep Daraja queries sequential and gently paced.
+                    await asyncio.sleep(0.35)
+
+                # Re-run stored callback recovery for confirmed payments whose
+                # payment row is complete but entitlement is still pending.
+                confirmed = (
+                    mpesa.supabase.table("payments")
+                    .select("user_id,service_id")
+                    .eq("status", "completed")
+                    .eq("result_code", "0")
+                    .eq("unlock_status", "pending")
+                    .limit(150)
+                    .execute()
+                )
+                combinations = {
+                    (row.get("user_id"), row.get("service_id"))
+                    for row in (confirmed.data or [])
+                    if row.get("user_id") and row.get("service_id")
+                }
+                recovered = 0
+                for user_id, service_id in combinations:
+                    service = await mpesa.get_service_by_id(int(service_id))
+                    if not service or not service.get("code"):
+                        continue
+                    try:
+                        outcome = await mpesa.reconcile_service_access(
+                            user_id, service["code"]
+                        )
+                        if outcome.get("has_access"):
+                            recovered += 1
+                    except Exception:
+                        logger.exception(
+                            "Stored M-Pesa entitlement recovery failed for user/service %s/%s",
+                            user_id,
+                            service_id,
+                        )
+
+                logger.info(
+                    "Existing M-Pesa recovery cycle complete | queried=%s entitlement_checks=%s",
+                    queried,
+                    len(combinations),
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Existing M-Pesa recovery cycle failed")
+
+        await asyncio.sleep(900)
+
+
 # ─── LIFESPAN MANAGER ────────────────────────────────────────────
 
 @asynccontextmanager
@@ -91,9 +205,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"❌ Database initialization failed: {str(e)}")
 
+    # Recover existing payments in the background. This only queries already
+    # persisted CheckoutRequestIDs; it never creates or repeats an STK Push.
+    recovery_task = asyncio.create_task(_mpesa_reconciliation_loop())
+    logger.info("Existing M-Pesa recovery worker started")
+
     yield
 
     # Shutdown
+    recovery_task.cancel()
+    try:
+        await recovery_task
+    except asyncio.CancelledError:
+        pass
     logger.info(f"{settings.PROJECT_NAME} shutting down...")
 
 
